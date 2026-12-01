@@ -9,15 +9,23 @@ const {
 
 const environment = {
   NODE_ENV: 'production',
-  MONGODB_URI: 'mongodb+srv://operator:secret@cluster0.mongodb.net/fleetcare-production?retryWrites=true&w=majority',
-  EXPECTED_ATLAS_HOST: 'cluster0.mongodb.net',
-  EXPECTED_PRODUCTION_DB: 'fleetcare-production',
+  MONGODB_URI: 'mongodb+srv://telfay-test.invalid.mongodb.net/fleetcare-test?retryWrites=true&w=majority',
+  EXPECTED_ATLAS_HOST: 'telfay-test.invalid.mongodb.net',
+  EXPECTED_PRODUCTION_DB: 'fleetcare-test',
   FRONTEND_ORIGIN: 'https://telfay.example',
   JWT_SECRET: 'a'.repeat(32),
   ADMIN_EMAIL: ' New.Admin@Example.com ',
   ADMIN_PASSWORD: 'strong-password',
 };
 const productionArgs = ['--production'];
+
+test('create-admin tests use a credential-free test URI', () => {
+  const uri = new URL(environment.MONGODB_URI);
+  assert.equal(uri.username, '');
+  assert.equal(uri.password, '');
+  assert.equal(uri.hostname, 'telfay-test.invalid.mongodb.net');
+  assert.equal(uri.pathname, '/fleetcare-test');
+});
 
 test('create-admin requires the explicit production flag', () => {
   assert.throws(
@@ -40,7 +48,7 @@ test('create-admin rejects a URI with the wrong production database name', () =>
   assert.throws(
     () => readProductionConfiguration(productionArgs, {
       ...environment,
-      MONGODB_URI: 'mongodb+srv://operator:secret@cluster0.mongodb.net/other-database',
+      MONGODB_URI: 'mongodb+srv://telfay-test.invalid.mongodb.net/other-database',
     }),
     /does not match EXPECTED_PRODUCTION_DB/,
   );
@@ -50,7 +58,7 @@ test('create-admin rejects a URI for an unexpected Atlas host', () => {
   assert.throws(
     () => readProductionConfiguration(productionArgs, {
       ...environment,
-      MONGODB_URI: 'mongodb+srv://operator:secret@wrong-cluster.mongodb.net/fleetcare-production',
+      MONGODB_URI: 'mongodb+srv://different-telfay-test.invalid.mongodb.net/fleetcare-test',
     }),
     /explicitly configured MongoDB Atlas host/,
   );
@@ -185,8 +193,8 @@ test('create-admin creates a second administrator without modifying the existing
     role: 'admin',
     onboardingCompleted: true,
   });
-  assert.equal(connectedWith.expectedAtlasHost, 'cluster0.mongodb.net');
-  assert.equal(connectedWith.expectedDatabase, 'fleetcare-production');
+  assert.equal(connectedWith.expectedAtlasHost, 'telfay-test.invalid.mongodb.net');
+  assert.equal(connectedWith.expectedDatabase, 'fleetcare-test');
   assert.equal(connectedWith.uri, environment.MONGODB_URI);
   assert.deepEqual(existingAdmin, originalAdmin);
   assert.equal(disconnected, true);
@@ -225,7 +233,7 @@ test('create-admin sanitizes connection and database errors and closes the conne
       args: productionArgs,
       environment,
       async connect() {
-        throw new Error('mongodb+srv://username:secret@atlas.example');
+        throw new Error('connection failed with a MongoDB URI and sensitive details');
       },
       async disconnect() {
         disconnectedAfterConnectFailure = true;
@@ -233,7 +241,7 @@ test('create-admin sanitizes connection and database errors and closes the conne
     }),
     (error) => {
       assert.match(error.message, /Database connection failed/);
-      assert.doesNotMatch(error.message, /username|secret|atlas\.example/);
+      assert.doesNotMatch(error.message, /MongoDB URI|sensitive details/);
       return true;
     },
   );

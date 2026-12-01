@@ -45,6 +45,8 @@ function safePart(part) {
     compatibility: part.compatibility,
     stockQuantity: part.stockQuantity,
     availability: part.availability,
+    status: part.status || (part.availability === 'out_of_stock' ? 'unavailable' : 'available'),
+    isArchived: part.isArchived === true,
     price: part.price,
     isSampleCatalog: part.isSampleCatalog === true,
     createdAt: part.createdAt,
@@ -159,6 +161,8 @@ async function findOrganizationVehicle(req, vehicleId) {
 async function loadRequestedParts(values) {
   const parts = await Part.find({
     _id: { $in: values.requestedParts.map((item) => item.partId) },
+    isArchived: { $ne: true },
+    status: { $ne: 'discontinued' },
   });
   const byId = new Map(parts.map((part) => [part._id.toString(), part]));
   const requestedParts = [];
@@ -181,7 +185,10 @@ router.use(authenticate);
 router.get('/', catalogAccess, async (req, res, next) => {
   try {
     await ensureSampleParts();
-    const filter = {};
+    const filter = {
+      isArchived: { $ne: true },
+      status: { $ne: 'discontinued' },
+    };
     if (typeof req.query.q === 'string' && req.query.q.trim()) {
       const search = new RegExp(escapeRegex(req.query.q.trim()), 'i');
       filter.$or = [
@@ -308,7 +315,11 @@ router.get(
         ? ['FC-SPARK-IR-01', 'FC-COIL-01', 'FC-FUEL-INJ-01']
         : [];
       await ensureSampleParts();
-      const parts = await Part.find({ partNumber: { $in: partNumbers } });
+      const parts = await Part.find({
+        partNumber: { $in: partNumbers },
+        isArchived: { $ne: true },
+        status: { $ne: 'discontinued' },
+      });
       return res.json({
         success: true,
         data: {
@@ -334,7 +345,11 @@ router.get('/:id', catalogAccess, async (req, res, next) => {
   }
   try {
     await ensureSampleParts();
-    const part = await Part.findById(req.params.id);
+    const part = await Part.findOne({
+      _id: req.params.id,
+      isArchived: { $ne: true },
+      status: { $ne: 'discontinued' },
+    });
     if (!part) return sendError(res, 404, 'NOT_FOUND', 'Part not found');
     return res.json({ success: true, data: { part: safePart(part) } });
   } catch (error) {

@@ -22,6 +22,10 @@ preservation, but no API requires organization membership.
 ## Local development
 
 Requirements: Node.js/npm and a MongoDB instance accessible to the backend.
+Admin mutations (including stock adjustments) write inventory/user records and
+separate audit records in one transaction, so MongoDB must support transactions:
+use a replica set (a single-node replica set is sufficient locally) or a
+sharded cluster. A standalone `mongod` cannot run these admin mutations.
 
 ### Backend
 
@@ -40,6 +44,7 @@ Set these variables in `Backend\.env`:
 |---|---|---|
 | `MONGODB_URI` | Required | MongoDB connection URI |
 | `FRONTEND_ORIGIN` | Required | Exact frontend origin allowed by CORS |
+| `VERCEL_PREVIEW_ORIGINS` | Optional | Comma-separated exact HTTPS Vercel preview origins explicitly trusted by CORS and CSRF checks |
 | `JWT_SECRET` | Required | JWT signing secret; provide a random secret of at least 32 bytes |
 | `PORT` | Optional; defaults to `5000` | Backend listening port |
 | `AUTH_COOKIE_SAME_SITE` | Optional; defaults to `Lax` in development and `None` in production | Cookie SameSite policy; `None` requires production HTTPS |
@@ -87,15 +92,17 @@ repository:
    |---|---|
    | `MONGODB_URI` | A MongoDB Atlas connection string with TLS enabled |
    | `FRONTEND_ORIGIN` | The exact HTTPS origin of the frontend, with no path or trailing slash |
+   | `VERCEL_PREVIEW_ORIGINS` | Optional comma-separated list of exact HTTPS `*.vercel.app` preview origins to trust; unlisted previews are rejected |
    | `JWT_SECRET` | A unique random secret of at least 32 bytes |
    | `AUTH_COOKIE_SAME_SITE` | Optional; defaults to `None` in production for the separately hosted frontend and API |
 
    Set variables for the Vercel environments you deploy (Production, Preview,
    and Development as applicable). The API allows one exact frontend origin,
    so use a stable custom or branch domain for previews and configure the
-   matching frontend origin and API URL in that environment; per-commit
-   preview URLs need a matching API origin before browser authentication will
-   work. Keep secrets in Vercel's environment settings, not in
+   matching frontend origin and API URL in that environment; add the exact
+   preview origin to `VERCEL_PREVIEW_ORIGINS` in the API environment before
+   browser authentication will work. Do not use wildcard origins. Keep
+   secrets in Vercel's environment settings, not in
    `NEXT_PUBLIC_*` variables.
 4. Allow the API deployment to connect to your MongoDB Atlas cluster, then
    deploy the API and set its URL as the frontend's `NEXT_PUBLIC_API_URL`.

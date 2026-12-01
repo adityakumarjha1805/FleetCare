@@ -41,6 +41,7 @@ function safeUser(user) {
     name: user.name,
     email: user.email,
     role: user.role === 'admin' ? 'admin' : 'user',
+    accountStatus: user.accountStatus || 'active',
     onboardingCompleted: user.onboardingCompleted !== false,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
@@ -183,7 +184,10 @@ router.post('/login', loginRateLimiter, async (req, res, next) => {
     const passwordMatches =
       user && (await bcrypt.compare(req.body.password, user.password));
 
-    if (!passwordMatches) {
+    if (
+      !passwordMatches ||
+      ['suspended', 'deleted'].includes(user.accountStatus)
+    ) {
       return invalidCredentials(res);
     }
 

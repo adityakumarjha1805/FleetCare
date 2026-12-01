@@ -46,6 +46,37 @@ if (isProduction && /(?:[?&])(?:tls|ssl)=false(?:&|$)/i.test(mongodbUri)) {
   throw new Error('MONGODB_URI cannot disable TLS in production');
 }
 
+const vercelPreviewOrigins = (process.env.VERCEL_PREVIEW_ORIGINS || '')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean)
+  .map((origin) => {
+    let parsedOrigin;
+    try {
+      parsedOrigin = new URL(origin);
+    } catch {
+      throw new Error(
+        'VERCEL_PREVIEW_ORIGINS must contain valid HTTPS Vercel origins',
+      );
+    }
+
+    if (
+      parsedOrigin.protocol !== 'https:' ||
+      parsedOrigin.origin !== origin ||
+      !parsedOrigin.hostname.toLowerCase().endsWith('.vercel.app')
+    ) {
+      throw new Error(
+        'VERCEL_PREVIEW_ORIGINS must contain valid HTTPS Vercel origins',
+      );
+    }
+    return parsedOrigin.origin;
+  });
+const allowedFrontendOrigins = new Set([
+  parsedFrontendOrigin.origin,
+  ...vercelPreviewOrigins,
+  ...(!isProduction ? ['http://localhost:3000'] : []),
+]);
+
 const authCookieSameSite = (
   process.env.AUTH_COOKIE_SAME_SITE || (isProduction ? 'none' : 'lax')
 ).toLowerCase();
@@ -96,11 +127,7 @@ const geminiModel =
     : configuredGeminiModel;
 
 function isAllowedFrontendOrigin(origin) {
-  return (
-    !origin ||
-    origin === parsedFrontendOrigin.origin ||
-    /^https:\/\/fleetcare?-[a-z0-9-]+-team-aditya1\.vercel\.app$/.test(origin)
-  );
+  return !origin || allowedFrontendOrigins.has(origin);
 }
 
 module.exports = Object.freeze({

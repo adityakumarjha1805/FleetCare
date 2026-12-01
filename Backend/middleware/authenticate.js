@@ -86,7 +86,7 @@ async function authenticate(req, res, next) {
 
   try {
     const user = await User.findById(payload.sub);
-    if (!user) {
+    if (!user || ['suspended', 'deleted'].includes(user.accountStatus)) {
       return unauthorized(res, 'Invalid or expired authentication token');
     }
 
@@ -95,6 +95,7 @@ async function authenticate(req, res, next) {
       name: user.name,
       email: user.email,
       role: user.role === 'admin' ? 'admin' : 'user',
+      accountStatus: user.accountStatus || 'active',
       onboardingCompleted: user.onboardingCompleted !== false,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,

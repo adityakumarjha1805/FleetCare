@@ -36,6 +36,11 @@ const userSchema = new mongoose.Schema(
       ],
       default: 'user',
     },
+    accountStatus: {
+      type: String,
+      enum: ['active', 'suspended', 'deleted'],
+      default: 'active',
+    },
     organization: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Organization',

@@ -35,6 +35,21 @@ function formatDate(value) {
       }).format(date);
 }
 
+function getPartBadge(part) {
+  if (part.isSampleCatalog || part.availability === "sample_catalog") {
+    return { label: "Sample catalog", tone: "sample" };
+  }
+
+  const status = part.status || part.availability;
+  const statusLabels = {
+    available: { label: "Available", tone: "available" },
+    unavailable: { label: "Unavailable", tone: "unavailable" },
+    out_of_stock: { label: "Out of stock", tone: "unavailable" },
+    discontinued: { label: "Discontinued", tone: "discontinued" },
+  };
+  return statusLabels[status] || { label: "Status unknown", tone: "unavailable" };
+}
+
 function StatusBadge({ status }) {
   return (
     <span className={`parts-status parts-status-${status.toLowerCase()}`}>
@@ -66,18 +81,21 @@ function PartsCatalog({ parts, query, category, onQueryChange, onCategoryChange 
   }, [category, parts, query]);
 
   return (
-    <section className="parts-panel" aria-labelledby="parts-catalog-title">
+    <section className="parts-panel" id="parts-catalog" aria-labelledby="parts-catalog-title">
       <div className="parts-section-heading">
         <div>
           <p className="eyebrow">PARTS CATALOG</p>
-          <h2 id="parts-catalog-title">Available parts</h2>
+          <h2 id="parts-catalog-title">Parts catalog</h2>
+          <p className="parts-catalog-count" role="status" aria-live="polite">
+            Showing {visibleParts.length} of {parts.length} parts
+          </p>
         </div>
         <div className="parts-filters">
           <label>
             <span className="sr-only">Search parts</span>
             <input
               type="search"
-              placeholder="Search name or SKU"
+              placeholder="Search name, SKU, or details"
               value={query}
               onChange={(event) => onQueryChange(event.target.value)}
             />
@@ -102,28 +120,40 @@ function PartsCatalog({ parts, query, category, onQueryChange, onCategoryChange 
         <p className="parts-feedback">No parts match the current filters.</p>
       ) : (
         <div className="parts-catalog-grid">
-          {visibleParts.map((part) => (
-            <article className="part-card" key={part.id}>
-              <div className="part-card-heading">
-                <div>
-                  <p className="part-category">{part.category}</p>
-                  <h3>{part.name}</h3>
+          {visibleParts.map((part) => {
+            const badge = getPartBadge(part);
+            return (
+              <article className="part-card" key={part.id}>
+                <div className="part-card-heading">
+                  <div className="part-card-title">
+                    <p className="part-category">{part.category}</p>
+                    <h3>{part.name}</h3>
+                  </div>
+                  <span className={`part-availability part-availability-${badge.tone}`}>
+                    {badge.label}
+                  </span>
                 </div>
-                <span className="part-availability">{part.availability.replaceAll("_", " ")}</span>
-              </div>
-              <p className="part-number">SKU {part.partNumber}</p>
-              <p className="part-description">{part.description || "No description provided."}</p>
-              {part.compatibility?.length > 0 && (
-                <p className="part-detail">
-                  <strong>Compatibility:</strong> {part.compatibility.join(", ")}
-                </p>
-              )}
-              <div className="part-card-footer">
-                <span>{part.stockQuantity} in stock</span>
-                <strong>{formatPrice(part.price)}</strong>
-              </div>
-            </article>
-          ))}
+                <p className="part-number">SKU <span>{part.partNumber}</span></p>
+                <p className="part-description">{part.description || "No description provided."}</p>
+                {part.compatibility?.length > 0 && (
+                  <p className="part-detail">
+                    <strong>Compatibility</strong>
+                    <span>{part.compatibility.join(", ")}</span>
+                  </p>
+                )}
+                <div className="part-card-footer">
+                  <div className={`part-stock${part.stockQuantity === 0 ? " part-stock-empty" : ""}`}>
+                    <span>On hand</span>
+                    <strong>{part.stockQuantity} <span>in stock</span></strong>
+                  </div>
+                  <div className="part-price">
+                    <span>Unit price</span>
+                    <strong>{formatPrice(part.price)}</strong>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
         </div>
       )}
     </section>
@@ -132,7 +162,7 @@ function PartsCatalog({ parts, query, category, onQueryChange, onCategoryChange 
 
 function RequestForm({ vehicles, parts, form, setForm, onSubmit, isSaving }) {
   return (
-    <section className="parts-panel" aria-labelledby="parts-request-title">
+    <section className="parts-panel" id="parts-request" aria-labelledby="parts-request-title">
       <p className="eyebrow">INTERNAL REQUEST</p>
       <h2 id="parts-request-title">Request parts</h2>
       <p className="panel-description">
@@ -333,13 +363,20 @@ export default function PartsManagement() {
   const isAdmin = user?.role === "admin";
 
   return (
-    <AppShell title="Parts management">
+    <AppShell title="Parts management" showPageHeading={false}>
       <div className="parts-page">
         <section className="parts-hero">
-          <div>
+          <div className="parts-hero-copy">
             <p className="eyebrow">FLEET OPERATIONS</p>
             <h1>Parts management</h1>
             <p>Find catalog parts and track your internal requests.</p>
+          </div>
+          <div className="parts-hero-aside">
+            <p>{isLoading ? "Loading catalog…" : `${parts.length} catalog items`}</p>
+            <div className="parts-hero-actions">
+              <a className="parts-hero-primary" href="#parts-catalog">Browse catalog</a>
+              {canRequest && <a className="parts-hero-secondary" href="#parts-request">Request parts</a>}
+            </div>
           </div>
         </section>
         {feedback.error && <p className="form-error-summary" role="alert">{feedback.error}</p>}

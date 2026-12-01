@@ -8,6 +8,7 @@
     "dev": "nodemon server.js",
     "test": "node --test",
     "bootstrap-admin": "node scripts/bootstrap-admin.js",
+    "create-admin": "node scripts/create-admin.js",
     "migrate-platform": "node scripts/migrate-to-platform.js",
     "migrate-platform:dry-run": "node scripts/migrate-to-platform.js --dry-run",
     "verify-platform-migration": "node scripts/verify-platform-migration.js"

@@ -18,7 +18,9 @@ is not a proposal for endpoints that do not yet exist.
   `fleetcare-client`, and expires after one hour. Protected requests also
   resolve the token subject to an existing user.
 - The backend reads `MONGODB_URI`, `FRONTEND_ORIGIN`, `JWT_SECRET`, and
-  optional `PORT` and `AUTH_COOKIE_SAME_SITE` from its environment. `PORT`
+  optional `VERCEL_PREVIEW_ORIGINS`, `PORT`, and `AUTH_COOKIE_SAME_SITE` from
+  its environment. `VERCEL_PREVIEW_ORIGINS` is a comma-separated list of exact
+  HTTPS `*.vercel.app` origins; unlisted preview origins are rejected. `PORT`
   defaults to `5000`; cookie SameSite defaults to `Lax` in development and
   `None` in production to support separately hosted frontend and API projects.
   Gemini analysis reads `GEMINI_API_KEY` only in the backend. `GEMINI_ENABLED`
@@ -35,8 +37,10 @@ is not a proposal for endpoints that do not yet exist.
   strings must explicitly enable TLS; `mongodb+srv://` uses TLS unless
   explicitly disabled.
 - Express accepts JSON request bodies up to 1 MB. CORS allows the configured
-  frontend origin, credentials, and the `Content-Type` and `Authorization`
-  headers. Rejected origins return `403` and are never added to the allowlist.
+  frontend origin and explicitly configured preview origins, credentials, and
+  the `Content-Type` and `Authorization` headers. Rejected origins return `403`
+  and are never added to the allowlist. The same allowlist is used for
+  cookie-authenticated CSRF checks.
 
 ## Endpoint summary
 
@@ -846,6 +850,43 @@ npm --prefix Backend run bootstrap-admin
 `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and optional `ADMIN_NAME` are read only by
 the script. Passwords are never logged, and password hashing is performed by
 the existing User model bcrypt hook.
+
+### Create an additional administrator
+
+To add another platform administrator without changing existing accounts,
+run the separate CLI from a protected production deployment shell. The CLI
+does not load `.env`; all listed values must be explicitly present in the
+process environment. Supply `MONGODB_URI`, `JWT_SECRET`, `ADMIN_PASSWORD`, and
+other secrets through the deployment secret manager rather than command
+history, source control, or logs. `MONGODB_URI` must be the production Atlas
+connection string; `EXPECTED_ATLAS_HOST` and `EXPECTED_PRODUCTION_DB` must
+match its exact cluster host and database name:
+
+```powershell
+# Set these values through the protected deployment environment:
+# NODE_ENV=production
+# MONGODB_URI=<production Atlas URI>
+# EXPECTED_ATLAS_HOST=<exact-cluster-host>.mongodb.net
+# EXPECTED_PRODUCTION_DB=<production-database-name>
+# FRONTEND_ORIGIN=https://<production-frontend-origin>
+# JWT_SECRET=<production secret of at least 32 bytes>
+# ADMIN_EMAIL=<new-admin-email>
+# ADMIN_PASSWORD=<new password of 8-72 UTF-8 bytes>
+# Optional: ADMIN_NAME=<display name>
+npm --prefix Backend run create-admin -- --production
+```
+
+Before connecting, the CLI verifies the production flag, required environment
+variables, HTTPS frontend origin, JWT secret length, Atlas host, database name,
+and TLS setting. It does not import the dotenv-backed application config, so
+missing environment values cannot fall back to local `.env`. The CLI checks
+the requested email case-insensitively; other administrator accounts do not
+prevent creation. It creates the user with the existing `admin` role through
+the User model, whose save hook hashes the password. If the email already
+exists, or the database cannot safely confirm creation, the CLI stops without
+logging credentials. This is a protected operator command, not a public API
+or registration option. Remove the supplied environment variables from the
+shell after use.
 recent diagnostic activity and upcoming maintenance use their persisted
 records.
 

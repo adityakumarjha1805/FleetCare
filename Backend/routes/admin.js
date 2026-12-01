@@ -2,16 +2,43 @@ const express = require('express');
 const mongoose = require('mongoose');
 const authenticate = require('../middleware/authenticate');
 const { authorize } = require('../middleware/authorize');
+const AdminAuditLog = require('../models/AdminAuditLog');
 const User = require('../models/User');
+const Part = require('../models/Part');
 const Vehicle = require('../models/Vehicle');
 const DiagnosticRecord = require('../models/DiagnosticRecord');
 const MaintenanceRecord = require('../models/MaintenanceRecord');
 const ServiceRequest = require('../models/ServiceRequest');
 const PartsRequest = require('../models/PartsRequest');
 const Notification = require('../models/Notification');
+const Organization = require('../models/Organization');
+const { recordAdminAction, runAdminTransaction } = require('../services/adminTransactions');
 
 const router = express.Router();
 router.use(authenticate, authorize({ roles: ['admin'] }));
+
+const maximumQuantity = 2_147_483_647;
+const partFields = ['name', 'sku', 'description', 'category', 'compatibility', 'price', 'status'];
+const accountStatuses = ['active', 'suspended'];
+const recordCollections = {
+  vehicles: Vehicle,
+  diagnostics: DiagnosticRecord,
+  maintenance: MaintenanceRecord,
+  serviceRequests: ServiceRequest,
+  partsRequests: PartsRequest,
+  notifications: Notification,
+};
+
+function isRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function sendError(res, status, code, message, details) {
+  return res.status(status).json({
+    success: false,
+    error: { code, message, ...(details ? { details } : {}) },
+  });
+}
 
 function safeUser(user) {
   return {
@@ -19,8 +46,42 @@ function safeUser(user) {
     name: user.name,
     email: user.email,
     role: user.role === 'admin' ? 'admin' : 'user',
+    accountStatus: user.accountStatus || 'active',
     onboardingCompleted: user.onboardingCompleted !== false,
     createdAt: user.createdAt,
+    updatedAt: user.updatedAt,
+  };
+}
+
+function safePart(part) {
+  return {
+    id: part._id.toString(),
+    name: part.name,
+    sku: part.partNumber,
+    description: part.description || '',
+    category: part.category,
+    compatibility: part.compatibility || [],
+    stockQuantity: part.stockQuantity,
+    price: part.price,
+    status: part.status || (part.availability === 'out_of_stock' ? 'unavailable' : 'available'),
+    isArchived: part.isArchived === true,
+    isSampleCatalog: part.isSampleCatalog === true,
+    createdAt: part.createdAt,
+    updatedAt: part.updatedAt,
+  };
+}
+
+function safeAuditRecord(record) {
+  return {
+    id: record._id.toString(),
+    administratorId: record.administrator.toString(),
+    action: record.action,
+    recordType: record.recordType,
+    recordId: record.recordId.toString(),
+    previousValue: record.previousValue,
+    newValue: record.newValue,
+    reason: record.reason || '',
+    createdAt: record.createdAt,
   };
 }
 
@@ -36,38 +97,182 @@ function safeRecord(record) {
   };
 }
 
+function validId(id) {
+  return mongoose.isValidObjectId(id);
+}
+
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function parsePage(value, fallback = 1) {
+  if (value === undefined) return fallback;
+  if (typeof value !== 'string' || !/^[1-9]\d{0,5}$/.test(value)) return null;
+  return Number(value);
+}
+
+function parseLimit(value, fallback = 50) {
+  if (value === undefined) return fallback;
+  if (typeof value !== 'string' || !/^[1-9]\d{0,2}$/.test(value)) return null;
+  const limit = Number(value);
+  return limit <= 200 ? limit : null;
+}
+
+function validatePartFields(body, { partial = false } = {}) {
+  if (!isRecord(body) || Object.keys(body).some((field) => !partFields.includes(field))) {
+    return { error: 'Request must contain only supported part fields' };
+  }
+  if (!partial && partFields.some((field) => !Object.hasOwn(body, field))) {
+    return { error: 'All part fields are required' };
+  }
+  if (partial && Object.keys(body).length === 0) {
+    return { error: 'At least one part field is required' };
+  }
+
+  const values = {};
+  const requiredTextFields = ['name', 'sku', 'category'];
+  for (const field of requiredTextFields) {
+    if (!partial || Object.hasOwn(body, field)) {
+      if (typeof body[field] !== 'string' || !body[field].trim() || body[field].trim().length > (field === 'name' ? 150 : 80)) {
+        return { error: `${field} must be a non-empty string within the allowed length` };
+      }
+      values[field === 'sku' ? 'partNumber' : field] = body[field].trim();
+    }
+  }
+
+  if (!partial || Object.hasOwn(body, 'description')) {
+    if (typeof body.description !== 'string' || body.description.length > 1000) {
+      return { error: 'description must be a string of at most 1000 characters' };
+    }
+    values.description = body.description.trim();
+  }
+  if (!partial || Object.hasOwn(body, 'compatibility')) {
+    if (
+      !Array.isArray(body.compatibility) ||
+      body.compatibility.length > 25 ||
+      body.compatibility.some((entry) => typeof entry !== 'string' || entry.trim().length > 150)
+    ) {
+      return { error: 'compatibility must contain at most 25 strings of at most 150 characters' };
+    }
+    values.compatibility = [...new Set(body.compatibility.map((entry) => entry.trim()).filter(Boolean))];
+  }
+  if (!partial || Object.hasOwn(body, 'price')) {
+    if (typeof body.price !== 'number' || !Number.isFinite(body.price) || body.price < 0 || body.price > 1_000_000_000) {
+      return { error: 'price must be a non-negative number within the allowed limit' };
+    }
+    values.price = body.price;
+  }
+  if (!partial || Object.hasOwn(body, 'status')) {
+    if (!['available', 'unavailable', 'discontinued'].includes(body.status)) {
+      return { error: 'status must be available, unavailable, or discontinued' };
+    }
+    values.status = body.status;
+  }
+  return { values };
+}
+
+function validateReason(value, { required = false } = {}) {
+  if (value === undefined && !required) return { value: '' };
+  if (typeof value !== 'string' || (required && !value.trim()) || value.trim().length > 500) {
+    return { error: 'reason must be a non-empty string of at most 500 characters' };
+  }
+  return { value: value.trim() };
+}
+
+async function countUserRelationships(userId, session) {
+  const counts = await Promise.all([
+    Vehicle.countDocuments({ owner: userId }).session(session),
+    DiagnosticRecord.countDocuments({ owner: userId }).session(session),
+    MaintenanceRecord.countDocuments({ owner: userId }).session(session),
+    ServiceRequest.countDocuments({ owner: userId }).session(session),
+    PartsRequest.countDocuments({ $or: [{ requestedBy: userId }, { reviewedBy: userId }] }).session(session),
+    Notification.countDocuments({ recipient: userId }).session(session),
+    Organization.countDocuments({ createdBy: userId }).session(session),
+  ]);
+  return counts.reduce((total, count) => total + count, 0);
+}
+
+async function protectLastActiveAdmin(user, session) {
+  if (user.role !== 'admin' || (user.accountStatus && user.accountStatus !== 'active')) return;
+  const activeAdmins = await User.countDocuments({
+    role: 'admin',
+    accountStatus: { $nin: ['suspended', 'deleted'] },
+  }).session(session);
+  if (activeAdmins <= 1) {
+    const error = new Error('The last active administrator cannot be removed or deactivated');
+    error.statusCode = 409;
+    error.code = 'LAST_ACTIVE_ADMIN';
+    throw error;
+  }
+}
+
+function isDuplicateSku(error) {
+  return error?.code === 11000 && error.keyPattern?.partNumber === 1;
+}
+
 router.get('/summary', async (req, res, next) => {
   try {
     const [
       users,
       admins,
+      activeUsers,
+      suspendedUsers,
       vehicles,
       diagnostics,
       maintenance,
       serviceRequests,
       partsRequests,
       notifications,
+      totalParts,
+      stockTotals,
+      lowStockParts,
+      outOfStockParts,
+      recentlyAddedParts,
+      recentlyModifiedParts,
+      recentActivity,
     ] = await Promise.all([
       User.countDocuments(),
       User.countDocuments({ role: 'admin' }),
+      User.countDocuments({ accountStatus: { $nin: ['suspended', 'deleted'] } }),
+      User.countDocuments({ accountStatus: 'suspended' }),
       Vehicle.countDocuments(),
       DiagnosticRecord.countDocuments(),
       MaintenanceRecord.countDocuments(),
       ServiceRequest.countDocuments(),
       PartsRequest.countDocuments(),
       Notification.countDocuments(),
+      Part.countDocuments({ isArchived: { $ne: true } }),
+      Part.aggregate([
+        { $match: { isArchived: { $ne: true } } },
+        { $group: { _id: null, quantity: { $sum: '$stockQuantity' } } },
+      ]),
+      Part.countDocuments({ isArchived: { $ne: true }, stockQuantity: { $gt: 0, $lte: 5 } }),
+      Part.countDocuments({ isArchived: { $ne: true }, stockQuantity: 0 }),
+      Part.find({ isArchived: { $ne: true } }).sort({ createdAt: -1 }).limit(5),
+      Part.find({ isArchived: { $ne: true } }).sort({ updatedAt: -1 }).limit(5),
+      AdminAuditLog.find({}).sort({ createdAt: -1 }).limit(10),
     ]);
+
     return res.json({
       success: true,
       data: {
         users,
         admins,
+        activeUsers,
+        suspendedUsers,
         vehicles,
         diagnostics,
         maintenance,
         serviceRequests,
         partsRequests,
         notifications,
+        totalParts,
+        availableStock: stockTotals[0]?.quantity || 0,
+        lowStockParts,
+        outOfStockParts,
+        recentlyAddedParts: recentlyAddedParts.map(safePart),
+        recentlyModifiedParts: recentlyModifiedParts.map(safePart),
+        recentActivity: recentActivity.map(safeAuditRecord),
       },
     });
   } catch (error) {
@@ -75,70 +280,489 @@ router.get('/summary', async (req, res, next) => {
   }
 });
 
-router.get('/users', async (req, res, next) => {
+router.get('/parts', async (req, res, next) => {
+  const page = parsePage(req.query.page);
+  const limit = parseLimit(req.query.limit);
+  if (!page || !limit) return sendError(res, 400, 'INVALID_PAGINATION', 'page or limit is invalid');
+
+  const filter = { isArchived: { $ne: true } };
+  if (typeof req.query.q === 'string' && req.query.q.trim()) {
+    const search = new RegExp(escapeRegex(req.query.q.trim().slice(0, 100)), 'i');
+    filter.$or = [
+      { name: search },
+      { partNumber: search },
+      { category: search },
+      { description: search },
+      { compatibility: search },
+    ];
+  } else if (req.query.q !== undefined) {
+    return sendError(res, 400, 'INVALID_SEARCH', 'q must be a string');
+  }
+  if (typeof req.query.category === 'string' && req.query.category.trim()) {
+    filter.category = req.query.category.trim().slice(0, 80);
+  }
+  if (typeof req.query.status === 'string' && req.query.status.trim()) {
+    if (!['available', 'unavailable', 'discontinued'].includes(req.query.status)) {
+      return sendError(res, 400, 'INVALID_STATUS', 'Part status is invalid');
+    }
+    filter.status = req.query.status;
+  }
+
   try {
-    const users = await User.find({})
-      .select('name email role onboardingCompleted createdAt')
-      .sort({ createdAt: -1 })
-      .limit(100);
-    return res.json({ success: true, data: { users: users.map(safeUser) } });
+    const [parts, total] = await Promise.all([
+      Part.find(filter).sort({ updatedAt: -1 }).skip((page - 1) * limit).limit(limit),
+      Part.countDocuments(filter),
+    ]);
+    return res.json({
+      success: true,
+      data: {
+        parts: parts.map(safePart),
+        page,
+        limit,
+        total,
+        pages: Math.ceil(total / limit),
+      },
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post('/parts', async (req, res, next) => {
+  const { values, error } = validatePartFields(req.body);
+  if (error) return sendError(res, 400, 'INVALID_PART', error);
+
+  try {
+    const part = await runAdminTransaction(async (session) => {
+      const duplicate = await Part.findOne({ partNumber: values.partNumber }).session(session);
+      if (duplicate) {
+        const conflict = new Error('A part with this SKU already exists');
+        conflict.statusCode = 409;
+        conflict.code = 'DUPLICATE_SKU';
+        throw conflict;
+      }
+      const [created] = await Part.create(
+        [{ ...values, stockQuantity: 0, availability: 'out_of_stock', isSampleCatalog: false }],
+        { session },
+      );
+      await recordAdminAction(session, {
+        administrator: req.user.id,
+        action: 'part.created',
+        recordType: 'Part',
+        recordId: created._id,
+        newValue: safePart(created),
+      });
+      return created;
+    });
+    return res.status(201).json({ success: true, data: { part: safePart(part) } });
+  } catch (caught) {
+    if (isDuplicateSku(caught)) return sendError(res, 409, 'DUPLICATE_SKU', 'A part with this SKU already exists');
+    return next(caught);
+  }
+});
+
+router.get('/parts/:id', async (req, res, next) => {
+  if (!validId(req.params.id)) return sendError(res, 400, 'INVALID_PART_ID', 'Part ID is invalid');
+  try {
+    const part = await Part.findOne({ _id: req.params.id, isArchived: { $ne: true } });
+    if (!part) return sendError(res, 404, 'PART_NOT_FOUND', 'Part not found');
+    return res.json({ success: true, data: { part: safePart(part) } });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.patch('/parts/:id', async (req, res, next) => {
+  if (!validId(req.params.id)) return sendError(res, 400, 'INVALID_PART_ID', 'Part ID is invalid');
+  const { values, error } = validatePartFields(req.body, { partial: true });
+  if (error) return sendError(res, 400, 'INVALID_PART', error);
+
+  try {
+    const part = await runAdminTransaction(async (session) => {
+      const current = await Part.findOne({ _id: req.params.id, isArchived: { $ne: true } }).session(session);
+      if (!current) return null;
+      const previousValue = safePart(current);
+      const updated = await Part.findOneAndUpdate(
+        { _id: req.params.id, isArchived: { $ne: true } },
+        { $set: values },
+        { new: true, runValidators: true, session },
+      );
+      await recordAdminAction(session, {
+        administrator: req.user.id,
+        action: 'part.updated',
+        recordType: 'Part',
+        recordId: updated._id,
+        previousValue,
+        newValue: safePart(updated),
+      });
+      return updated;
+    });
+    if (!part) return sendError(res, 404, 'PART_NOT_FOUND', 'Part not found');
+    return res.json({ success: true, data: { part: safePart(part) } });
+  } catch (caught) {
+    if (isDuplicateSku(caught)) return sendError(res, 409, 'DUPLICATE_SKU', 'A part with this SKU already exists');
+    return next(caught);
+  }
+});
+
+router.patch('/parts/:id/stock', async (req, res, next) => {
+  if (!validId(req.params.id)) return sendError(res, 400, 'INVALID_PART_ID', 'Part ID is invalid');
+  if (!isRecord(req.body) || Object.keys(req.body).some((field) => !['operation', 'quantity', 'expectedQuantity', 'reason'].includes(field))) {
+    return sendError(res, 400, 'INVALID_STOCK_ADJUSTMENT', 'Request contains unsupported fields');
+  }
+  const { operation, quantity } = req.body;
+  const reason = validateReason(req.body.reason, { required: true });
+  if (reason.error) return sendError(res, 400, 'INVALID_REASON', reason.error);
+  if (!['increase', 'decrease', 'set'].includes(operation)) {
+    return sendError(res, 400, 'INVALID_STOCK_ADJUSTMENT', 'operation must be increase, decrease, or set');
+  }
+  if (!Number.isSafeInteger(quantity) || quantity < 0 || quantity > maximumQuantity || (operation !== 'set' && quantity < 1)) {
+    return sendError(res, 400, 'INVALID_QUANTITY', 'quantity must be a valid non-negative integer');
+  }
+  if (operation === 'set' && (!Number.isSafeInteger(req.body.expectedQuantity) || req.body.expectedQuantity < 0)) {
+    return sendError(res, 400, 'INVALID_EXPECTED_QUANTITY', 'expectedQuantity is required for an exact quantity update');
+  }
+  if (operation !== 'set' && req.body.expectedQuantity !== undefined) {
+    return sendError(res, 400, 'INVALID_STOCK_ADJUSTMENT', 'expectedQuantity is only supported for exact quantity updates');
+  }
+
+  try {
+    const result = await runAdminTransaction(async (session) => {
+      const before = await Part.findOne({
+        _id: req.params.id,
+        isArchived: { $ne: true },
+        status: { $ne: 'discontinued' },
+      }).session(session);
+      if (!before) return { missing: true };
+
+      const filter = {
+        _id: req.params.id,
+        isArchived: { $ne: true },
+        status: { $ne: 'discontinued' },
+      };
+      let update;
+      if (operation === 'increase') {
+        filter.stockQuantity = { $lte: maximumQuantity - quantity };
+        update = { $inc: { stockQuantity: quantity } };
+      } else if (operation === 'decrease') {
+        filter.stockQuantity = { $gte: quantity };
+        update = { $inc: { stockQuantity: -quantity } };
+      } else {
+        filter.stockQuantity = req.body.expectedQuantity;
+        update = { $set: { stockQuantity: quantity } };
+      }
+
+      const updated = await Part.findOneAndUpdate(filter, update, {
+        new: true,
+        runValidators: true,
+        session,
+      });
+      if (!updated) return { conflict: true };
+
+      const previousQuantity = operation === 'increase'
+        ? updated.stockQuantity - quantity
+        : operation === 'decrease'
+          ? updated.stockQuantity + quantity
+          : req.body.expectedQuantity;
+      const stockChange = {
+        operation,
+        previousQuantity,
+        newQuantity: updated.stockQuantity,
+        reason: reason.value,
+      };
+      await recordAdminAction(session, {
+        administrator: req.user.id,
+        action: 'part.stock_adjusted',
+        recordType: 'Part',
+        recordId: updated._id,
+        previousValue: { stockQuantity: previousQuantity },
+        newValue: { stockQuantity: updated.stockQuantity },
+        reason: reason.value,
+      });
+      return { part: updated, stockChange };
+    });
+
+    if (result.missing) return sendError(res, 404, 'PART_NOT_FOUND', 'Part not found or discontinued');
+    if (result.conflict) return sendError(res, 409, 'STOCK_CONFLICT', 'Stock changed or cannot satisfy this adjustment; refresh and try again');
+    return res.json({ success: true, data: { part: safePart(result.part), adjustment: result.stockChange } });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.delete('/parts/:id', async (req, res, next) => {
+  if (!validId(req.params.id)) return sendError(res, 400, 'INVALID_PART_ID', 'Part ID is invalid');
+  if (!isRecord(req.body) || Object.keys(req.body).some((field) => field !== 'reason')) {
+    return sendError(res, 400, 'INVALID_DELETE_REQUEST', 'Only a reason may be provided');
+  }
+  const reason = validateReason(req.body.reason, { required: true });
+  if (reason.error) return sendError(res, 400, 'INVALID_REASON', reason.error);
+
+  try {
+    const part = await runAdminTransaction(async (session) => {
+      const current = await Part.findOne({ _id: req.params.id, isArchived: { $ne: true } }).session(session);
+      if (!current) return null;
+      const previousValue = safePart(current);
+      const archived = await Part.findOneAndUpdate(
+        { _id: req.params.id, isArchived: { $ne: true } },
+        { $set: { isArchived: true, status: 'discontinued', availability: 'out_of_stock' } },
+        { new: true, runValidators: true, session },
+      );
+      await recordAdminAction(session, {
+        administrator: req.user.id,
+        action: 'part.deleted',
+        recordType: 'Part',
+        recordId: archived._id,
+        previousValue,
+        newValue: { isArchived: true, status: 'discontinued' },
+        reason: reason.value,
+      });
+      return archived;
+    });
+    if (!part) return sendError(res, 404, 'PART_NOT_FOUND', 'Part not found');
+    return res.json({ success: true, data: { part: safePart(part) } });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.get('/users', async (req, res, next) => {
+  const page = parsePage(req.query.page);
+  const limit = parseLimit(req.query.limit);
+  if (!page || !limit) return sendError(res, 400, 'INVALID_PAGINATION', 'page or limit is invalid');
+  const filter = {};
+  if (typeof req.query.q === 'string' && req.query.q.trim()) {
+    const search = new RegExp(escapeRegex(req.query.q.trim().slice(0, 100)), 'i');
+    filter.$or = [{ name: search }, { email: search }];
+  } else if (req.query.q !== undefined) {
+    return sendError(res, 400, 'INVALID_SEARCH', 'q must be a string');
+  }
+  if (req.query.role !== undefined) {
+    if (!['admin', 'user'].includes(req.query.role)) return sendError(res, 400, 'INVALID_ROLE', 'role must be admin or user');
+    filter.role = req.query.role;
+  }
+  if (req.query.status !== undefined) {
+    if (!['active', 'suspended', 'deleted'].includes(req.query.status)) return sendError(res, 400, 'INVALID_STATUS', 'account status is invalid');
+    filter.accountStatus = req.query.status;
+  }
+
+  try {
+    const [users, total] = await Promise.all([
+      User.find(filter).select('name email role accountStatus onboardingCompleted createdAt updatedAt')
+        .sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit),
+      User.countDocuments(filter),
+    ]);
+    return res.json({
+      success: true,
+      data: { users: users.map(safeUser), page, limit, total, pages: Math.ceil(total / limit) },
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.get('/users/:id', async (req, res, next) => {
+  if (!validId(req.params.id)) return sendError(res, 400, 'INVALID_USER_ID', 'User ID is invalid');
+  try {
+    const user = await User.findById(req.params.id).select('name email role accountStatus onboardingCompleted createdAt updatedAt');
+    if (!user) return sendError(res, 404, 'USER_NOT_FOUND', 'User not found');
+    const relatedRecords = await countUserRelationships(user._id);
+    return res.json({ success: true, data: { user: safeUser(user), relatedRecords } });
   } catch (error) {
     return next(error);
   }
 });
 
 router.patch('/users/:id/role', async (req, res, next) => {
-  if (!mongoose.isValidObjectId(req.params.id)) {
-    return res.status(400).json({
-      success: false,
-      error: { code: 'INVALID_USER_ID', message: 'User ID is invalid' },
-    });
+  if (!validId(req.params.id)) return sendError(res, 400, 'INVALID_USER_ID', 'User ID is invalid');
+  if (!isRecord(req.body) || Object.keys(req.body).some((field) => !['role', 'reason'].includes(field)) || !['admin', 'user'].includes(req.body.role)) {
+    return sendError(res, 400, 'INVALID_ROLE', 'role must be admin or user');
   }
-  if (
-    !req.body ||
-    Array.isArray(req.body) ||
-    Object.keys(req.body).length !== 1 ||
-    !['admin', 'user'].includes(req.body.role)
-  ) {
-    return res.status(400).json({
-      success: false,
-      error: { code: 'INVALID_ROLE', message: 'role must be admin or user' },
-    });
-  }
+  const reason = validateReason(req.body.reason);
+  if (reason.error) return sendError(res, 400, 'INVALID_REASON', reason.error);
   if (req.params.id === req.user.id && req.body.role !== 'admin') {
-    return res.status(403).json({
-      success: false,
-      error: { code: 'SELF_ROLE_CHANGE_FORBIDDEN', message: 'You cannot remove your own admin access' },
-    });
+    return sendError(res, 403, 'SELF_ROLE_CHANGE_FORBIDDEN', 'You cannot remove your own admin access');
   }
+
   try {
-    const user = await User.findByIdAndUpdate(
-      req.params.id,
-      { $set: { role: req.body.role } },
-      { new: true, runValidators: true },
-    );
-    if (!user) {
-      return res.status(404).json({
-        success: false,
-        error: { code: 'USER_NOT_FOUND', message: 'User not found' },
+    const user = await runAdminTransaction(async (session) => {
+      const current = await User.findById(req.params.id).session(session);
+      if (!current) return null;
+      if (current.role === 'admin' && req.body.role !== 'admin') await protectLastActiveAdmin(current, session);
+      if (current.role === req.body.role) return current;
+      const updated = await User.findOneAndUpdate(
+        { _id: current._id, role: current.role },
+        { $set: { role: req.body.role } },
+        { new: true, runValidators: true, session },
+      );
+      if (!updated) {
+        const conflict = new Error('The user changed before this update could be applied');
+        conflict.statusCode = 409;
+        conflict.code = 'USER_UPDATE_CONFLICT';
+        throw conflict;
+      }
+      await recordAdminAction(session, {
+        administrator: req.user.id,
+        action: 'user.role_changed',
+        recordType: 'User',
+        recordId: updated._id,
+        previousValue: { role: current.role },
+        newValue: { role: updated.role },
+        reason: reason.value,
       });
-    }
+      return updated;
+    });
+    if (!user) return sendError(res, 404, 'USER_NOT_FOUND', 'User not found');
     return res.json({ success: true, data: { user: safeUser(user) } });
   } catch (error) {
     return next(error);
   }
 });
 
-const collections = {
-  vehicles: Vehicle,
-  diagnostics: DiagnosticRecord,
-  maintenance: MaintenanceRecord,
-  serviceRequests: ServiceRequest,
-  partsRequests: PartsRequest,
-  notifications: Notification,
-};
+router.patch('/users/:id/status', async (req, res, next) => {
+  if (!validId(req.params.id)) return sendError(res, 400, 'INVALID_USER_ID', 'User ID is invalid');
+  if (!isRecord(req.body) || Object.keys(req.body).some((field) => !['status', 'reason'].includes(field)) || !accountStatuses.includes(req.body.status)) {
+    return sendError(res, 400, 'INVALID_STATUS', 'status must be active or suspended');
+  }
+  const reason = validateReason(req.body.reason, { required: req.body.status === 'suspended' });
+  if (reason.error) return sendError(res, 400, 'INVALID_REASON', reason.error);
+  if (req.params.id === req.user.id && req.body.status !== 'active') {
+    return sendError(res, 403, 'SELF_SUSPENSION_FORBIDDEN', 'You cannot suspend your own account');
+  }
 
-for (const [name, Model] of Object.entries(collections)) {
+  try {
+    const user = await runAdminTransaction(async (session) => {
+      const current = await User.findById(req.params.id).session(session);
+      if (!current || current.accountStatus === 'deleted') return null;
+      if (req.body.status === current.accountStatus) return current;
+      if (req.body.status === 'suspended') await protectLastActiveAdmin(current, session);
+      const updated = await User.findOneAndUpdate(
+        { _id: current._id, accountStatus: current.accountStatus || 'active' },
+        { $set: { accountStatus: req.body.status } },
+        { new: true, runValidators: true, session },
+      );
+      if (!updated) {
+        const conflict = new Error('The user changed before this update could be applied');
+        conflict.statusCode = 409;
+        conflict.code = 'USER_UPDATE_CONFLICT';
+        throw conflict;
+      }
+      await recordAdminAction(session, {
+        administrator: req.user.id,
+        action: req.body.status === 'suspended' ? 'user.suspended' : 'user.activated',
+        recordType: 'User',
+        recordId: updated._id,
+        previousValue: { accountStatus: current.accountStatus || 'active' },
+        newValue: { accountStatus: updated.accountStatus },
+        reason: reason.value,
+      });
+      return updated;
+    });
+    if (!user) return sendError(res, 404, 'USER_NOT_FOUND', 'User not found');
+    return res.json({ success: true, data: { user: safeUser(user) } });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.delete('/users/:id', async (req, res, next) => {
+  if (!validId(req.params.id)) return sendError(res, 400, 'INVALID_USER_ID', 'User ID is invalid');
+  if (
+    !isRecord(req.body) ||
+    Object.keys(req.body).some((field) => !['mode', 'confirmEmail', 'reason'].includes(field)) ||
+    !['archive', 'permanent'].includes(req.body.mode) ||
+    typeof req.body.confirmEmail !== 'string'
+  ) {
+    return sendError(res, 400, 'INVALID_DELETE_REQUEST', 'mode, confirmEmail, and optional reason are required');
+  }
+  const reason = validateReason(req.body.reason, { required: true });
+  if (reason.error) return sendError(res, 400, 'INVALID_REASON', reason.error);
+  if (req.params.id === req.user.id) {
+    return sendError(res, 403, 'SELF_DELETION_FORBIDDEN', 'You cannot delete your own account');
+  }
+
+  try {
+    const result = await runAdminTransaction(async (session) => {
+      const current = await User.findById(req.params.id).session(session);
+      if (!current) return { missing: true };
+      if (req.body.confirmEmail.trim().toLowerCase() !== current.email.toLowerCase()) {
+        return { confirmationMismatch: true };
+      }
+      if (current.accountStatus === 'deleted') return { alreadyDeleted: true };
+      await protectLastActiveAdmin(current, session);
+
+      const relatedRecords = await countUserRelationships(current._id, session);
+      if (req.body.mode === 'permanent' && relatedRecords > 0) {
+        return { hasRelatedRecords: true, relatedRecords };
+      }
+
+      if (req.body.mode === 'permanent') {
+        await User.deleteOne({ _id: current._id }, { session });
+      } else {
+        await User.updateOne(
+          { _id: current._id, accountStatus: current.accountStatus || 'active' },
+          {
+            $set: {
+              name: 'Deleted user',
+              email: `deleted+${current._id.toString()}@deleted.invalid`,
+              accountStatus: 'deleted',
+            },
+            $unset: { password: '' },
+          },
+          { session },
+        );
+      }
+      await recordAdminAction(session, {
+        administrator: req.user.id,
+        action: 'user.deleted',
+        recordType: 'User',
+        recordId: current._id,
+        previousValue: { role: current.role, accountStatus: current.accountStatus || 'active' },
+        newValue: { accountStatus: 'deleted', mode: req.body.mode },
+        reason: reason.value,
+      });
+      return { deleted: true, mode: req.body.mode, relatedRecords };
+    });
+
+    if (result.missing) return sendError(res, 404, 'USER_NOT_FOUND', 'User not found');
+    if (result.confirmationMismatch) return sendError(res, 400, 'CONFIRMATION_MISMATCH', 'The confirmation email does not match this account');
+    if (result.alreadyDeleted) return sendError(res, 409, 'USER_ALREADY_DELETED', 'This account has already been deleted');
+    if (result.hasRelatedRecords) {
+      return sendError(res, 409, 'USER_HAS_RELATED_RECORDS', 'This account has related records and must be archived instead of permanently deleted', { relatedRecords: result.relatedRecords });
+    }
+    return res.json({ success: true, data: { deleted: true, mode: result.mode, relatedRecords: result.relatedRecords } });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.get('/activity', async (req, res, next) => {
+  const page = parsePage(req.query.page);
+  const limit = parseLimit(req.query.limit, 50);
+  if (!page || !limit) return sendError(res, 400, 'INVALID_PAGINATION', 'page or limit is invalid');
+  const filter = {};
+  if (req.query.action !== undefined) {
+    if (typeof req.query.action !== 'string' || req.query.action.length > 80) {
+      return sendError(res, 400, 'INVALID_ACTION_FILTER', 'action filter is invalid');
+    }
+    filter.action = req.query.action;
+  }
+
+  try {
+    const [records, total] = await Promise.all([
+      AdminAuditLog.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit),
+      AdminAuditLog.countDocuments(filter),
+    ]);
+    return res.json({
+      success: true,
+      data: { activities: records.map(safeAuditRecord), page, limit, total, pages: Math.ceil(total / limit) },
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+for (const [name, Model] of Object.entries(recordCollections)) {
   router.get(`/${name}`, async (req, res, next) => {
     try {
       const records = await Model.find({}).sort({ createdAt: -1 }).limit(100);

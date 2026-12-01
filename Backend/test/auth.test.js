@@ -141,6 +141,7 @@ test('registration normalizes email, hashes password, creates one account, and i
     name: 'Fleet Manager',
     email,
     role: 'user',
+    accountStatus: 'active',
     onboardingCompleted: true,
     createdAt: user.createdAt.toISOString(),
     updatedAt: user.updatedAt.toISOString(),

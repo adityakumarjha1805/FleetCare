@@ -51,6 +51,15 @@ const partSchema = new mongoose.Schema(
       enum: ['sample_catalog', 'available', 'out_of_stock'],
       default: 'sample_catalog',
     },
+    status: {
+      type: String,
+      enum: ['available', 'unavailable', 'discontinued'],
+      default: 'available',
+    },
+    isArchived: {
+      type: Boolean,
+      default: false,
+    },
     price: {
       type: Number,
       min: 0,
@@ -67,5 +76,6 @@ const partSchema = new mongoose.Schema(
 
 partSchema.index({ category: 1, name: 1 });
 partSchema.index({ name: 'text', partNumber: 'text', category: 'text' });
+partSchema.index({ isArchived: 1, status: 1, category: 1 });
 
 module.exports = mongoose.models.Part || mongoose.model('Part', partSchema);

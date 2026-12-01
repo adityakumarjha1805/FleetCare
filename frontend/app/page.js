@@ -191,8 +191,19 @@ export default function HomePage() {
   const storyChapterRefs = useRef([]);
   const manualStorySelectionRef = useRef(false);
   const scrollProgressRef = useRef(null);
-  const incidentCountRef = useRef(null);
   const lenisRef = useRef(null);
+
+  useIsomorphicLayoutEffect(() => {
+    const root = document.documentElement;
+    const body = document.body;
+    root.classList.add("telfay-home-scroll");
+    body.classList.add("telfay-home-scroll");
+
+    return () => {
+      root.classList.remove("telfay-home-scroll");
+      body.classList.remove("telfay-home-scroll");
+    };
+  }, []);
 
   useEffect(() => {
     const desktopQuery = window.matchMedia("(min-width: 1024px)");
@@ -231,7 +242,7 @@ export default function HomePage() {
       return undefined;
     }
 
-    const lenis = new Lenis({ lerp: 0.085, smoothWheel: true, syncTouch: false });
+    const lenis = new Lenis({ lerp: 0.12, smoothWheel: true, syncTouch: false });
     lenisRef.current = lenis;
     lenis.on("scroll", ScrollTrigger.update);
 
@@ -250,7 +261,6 @@ export default function HomePage() {
 
   useIsomorphicLayoutEffect(() => {
     if (!pageRef.current) return undefined;
-    const incidentCountElement = incidentCountRef.current;
     const context = gsap.context(() => {
       if (!prefersReducedMotion && heroSectionRef.current) {
         ScrollTrigger.create({
@@ -265,94 +275,93 @@ export default function HomePage() {
           },
         });
 
-        gsap.fromTo(
-          ".new-hero-copy > *",
-          { y: 22, opacity: 0 },
-          {
-            y: 0,
-            opacity: 1,
-            duration: 0.72,
-            stagger: 0.085,
-            ease: "power2.out",
-          },
-        );
+        const heroEntrance = gsap.timeline();
+        heroEntrance
+          .fromTo(
+            ".new-hero-copy > .new-eyebrow, .new-hero-copy > h1, .new-hero-copy > p:not(.new-hero-note)",
+            { y: 7, opacity: 0.85 },
+            {
+              y: 0,
+              opacity: 1,
+              duration: 0.56,
+              stagger: 0.07,
+              ease: "power2.out",
+            },
+          )
+          .fromTo(
+            ".new-hero-actions > *",
+            { y: 4, opacity: 0.85 },
+            {
+              y: 0,
+              opacity: 1,
+              duration: 0.46,
+              stagger: 0.07,
+              ease: "power2.out",
+            },
+            "-=0.2",
+          )
+          .fromTo(
+            ".new-hero-note",
+            { y: 5, opacity: 0.85 },
+            { y: 0, opacity: 1, duration: 0.46, ease: "power2.out" },
+            "-=0.18",
+          );
         gsap.fromTo(
           ".new-hero-visual",
-          { y: 18, opacity: 0 },
+          { y: 8, scale: 0.99, opacity: 0.5 },
           {
             y: 0,
+            scale: 1,
             opacity: 1,
-            duration: 0.8,
-            delay: 0.18,
+            duration: 0.72,
+            delay: 0.08,
             ease: "power2.out",
           },
         );
-        gsap.to(".new-hero-copy", {
-          y: -24,
-          ease: "none",
-          scrollTrigger: {
-            trigger: heroSectionRef.current,
-            start: "top top",
-            end: "bottom top",
-            scrub: true,
-          },
-        });
 
-        if (incidentCountElement) {
-          const count = { value: 0 };
-          gsap.to(count, {
-            value: 30,
-            duration: 1.15,
-            ease: "power2.out",
-            onUpdate: () => {
-              incidentCountElement.textContent = Math.round(count.value);
-            },
-            scrollTrigger: { trigger: ".new-benchmarks", start: "top 82%", once: true },
-          });
-        }
         gsap.fromTo(
           ".new-metric",
-          { y: 22, opacity: 0 },
+          { y: 7, opacity: 0.84 },
           {
             y: 0,
             opacity: 1,
-            duration: 0.65,
-            stagger: 0.12,
+            duration: 0.56,
+            stagger: 0.08,
             ease: "power2.out",
-            scrollTrigger: { trigger: ".new-benchmarks", start: "top 82%", once: true },
+            scrollTrigger: { trigger: ".new-benchmarks", start: "top 88%", once: true },
           },
         );
 
         if (storySectionRef.current && storyChaptersContainerRef.current) {
           gsap.fromTo(
             ".new-story-heading",
-            { y: 22, opacity: 0 },
+            { y: 7, opacity: 0.84 },
             {
               y: 0,
               opacity: 1,
-              duration: 0.7,
+              duration: 0.58,
               ease: "power2.out",
               scrollTrigger: { trigger: storySectionRef.current, start: "top 78%", once: true },
             },
           );
           gsap.fromTo(
             ".new-story-frame",
-            { y: 16, opacity: 0 },
+            { y: 6, opacity: 0.9 },
             {
               y: 0,
               opacity: 1,
-              duration: 0.65,
+              duration: 0.56,
               ease: "power2.out",
               scrollTrigger: { trigger: ".new-story-frame", start: "top 82%", once: true },
             },
           );
           gsap.fromTo(
             ".new-story-chapters button",
-            { opacity: 0 },
+            { opacity: 0.84 },
             {
               opacity: 1,
-              duration: 0.5,
-              stagger: 0.1,
+              duration: 0.42,
+              stagger: 0.08,
               ease: "power2.out",
               scrollTrigger: {
                 trigger: storyChaptersContainerRef.current,
@@ -363,10 +372,10 @@ export default function HomePage() {
           );
           gsap.fromTo(
             ".new-mobile-chapters",
-            { opacity: 0 },
+            { opacity: 0.84 },
             {
               opacity: 1,
-              duration: 0.45,
+              duration: 0.4,
               ease: "power2.out",
               scrollTrigger: { trigger: ".new-mobile-chapters", start: "top 88%", once: true },
             },
@@ -408,55 +417,46 @@ export default function HomePage() {
 
         gsap.fromTo(
           ".new-onboard-copy",
-          { y: 28, opacity: 0 },
+          { y: 7, opacity: 0.84 },
           {
             y: 0,
             opacity: 1,
-            duration: 0.7,
+            duration: 0.58,
             ease: "power2.out",
             scrollTrigger: { trigger: ".new-onboarding", start: "top 78%", once: true },
           },
         );
         gsap.fromTo(
           ".new-onboard-step",
-          { x: 24, opacity: 0 },
+          { y: 6, opacity: 0.84 },
           {
-            x: 0,
+            y: 0,
             opacity: 1,
-            duration: 0.65,
-            stagger: 0.12,
+            duration: 0.54,
+            stagger: 0.08,
             ease: "power2.out",
             scrollTrigger: { trigger: ".new-onboard-list", start: "top 78%", once: true },
           },
         );
-        gsap.to(".new-cta > div:first-child", {
-          y: -12,
-          ease: "none",
-          scrollTrigger: {
-            trigger: ".new-cta",
-            start: "top bottom",
-            end: "bottom top",
-            scrub: true,
-          },
-        });
         gsap.fromTo(
           ".new-cta > div",
-          { opacity: 0 },
+          { y: 6, opacity: 0.9 },
           {
+            y: 0,
             opacity: 1,
-            duration: 0.65,
-            stagger: 0.12,
+            duration: 0.54,
+            stagger: 0.08,
             ease: "power2.out",
             scrollTrigger: { trigger: ".new-cta", start: "top 82%", once: true },
           },
         );
         gsap.fromTo(
           ".new-footer > div",
-          { y: 14, opacity: 0 },
+          { y: 6, opacity: 0.95 },
           {
             y: 0,
             opacity: 1,
-            duration: 0.6,
+            duration: 0.52,
             ease: "power2.out",
             scrollTrigger: { trigger: ".new-footer", start: "top bottom", once: true },
           },
@@ -473,7 +473,6 @@ export default function HomePage() {
 
     return () => {
       context.revert();
-      if (incidentCountElement) incidentCountElement.textContent = "30";
     };
   }, [prefersReducedMotion]);
 
@@ -722,7 +721,7 @@ export default function HomePage() {
       </section>
 
       <section className="new-benchmarks" aria-label="Operational benchmarks">
-        <article className="new-metric"><div><span>Incident Intake</span><b>98% Faster</b></div><strong>&lt; <span ref={incidentCountRef}>30</span> sec</strong><p>Issue reporting with 1-tap telemetry autofill vs 45 min paper inspection logs.</p></article>
+        <article className="new-metric"><div><span>Incident Intake</span><b>98% Faster</b></div><strong>&lt; 30 sec</strong><p>Issue reporting with 1-tap telemetry autofill vs 45 min paper inspection logs.</p></article>
         <article className="new-metric"><div><span>Compliance Record</span><b className="verified">Verifiable</b></div><strong>100% Audit Trail</strong><p>Automated telemetry sync from CAN bus alert directly to warranty claims &amp; shop sign-off.</p></article>
         <article className="new-metric"><div><span>Operations Workflow</span><b className="verified">Synchronized</b></div><strong>Zero Silos</strong><p>Unified dispatchers, certified mechanics, and fleet managers in a shared live workspace.</p></article>
       </section>

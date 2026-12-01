@@ -7733,11 +7733,18 @@ textarea:focus,
 /* Attachment landing page: Swiss instrument-panel system */
 .telfay-new-home {
   min-height: 100vh;
-  overflow: hidden;
+  overflow-x: clip;
+  overflow-y: visible;
   background: #f7f7f5;
   color: #181816;
   font-family: var(--font-jakarta), Inter, sans-serif;
 }
+
+html.telfay-home-scroll,
+body.telfay-home-scroll {
+  overflow-x: clip;
+}
+
 .telfay-new-home code,
 .telfay-new-home .new-kpi-breakdown,
 .telfay-new-home .new-story-chapters code {
@@ -8528,13 +8535,13 @@ textarea:focus,
 }
 
 .new-story-view {
-  animation: new-story-stage-enter 320ms ease-out both;
+  animation: new-story-stage-enter 240ms ease-out both;
 }
 
 @keyframes new-story-stage-enter {
   from {
-    opacity: 0.65;
-    transform: translateY(8px);
+    opacity: 0.9;
+    transform: translateY(4px);
   }
 
   to {
@@ -8618,16 +8625,15 @@ textarea:focus,
   isolation: isolate;
 }
 
-.new-desk-content,
 .new-driver,
 .new-desk-panel {
-  animation: new-dashboard-panel-enter 300ms ease-out both;
+  animation: new-dashboard-panel-enter 220ms ease-out both;
 }
 
 @keyframes new-dashboard-panel-enter {
   from {
-    opacity: 0.7;
-    transform: translateY(6px);
+    opacity: 0.9;
+    transform: translateY(3px);
   }
 
   to {
@@ -8666,13 +8672,6 @@ textarea:focus,
 
 .new-map-route {
   stroke-dasharray: 8 8;
-  animation: new-map-route-flow 4s linear infinite;
-}
-
-.new-map-truck {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: new-map-truck-motion 4.2s ease-in-out infinite alternate;
 }
 
 .new-map-label,
@@ -8702,15 +8701,11 @@ textarea:focus,
   height: 100%;
   transform-origin: top;
   background: #d9481e;
-  transition: transform 120ms linear;
+  transition: transform 180ms ease-out;
 }
 
 .new-story-chapters button {
-  transition: color 180ms ease, border-color 180ms ease, transform 240ms ease;
-}
-
-.new-story-chapters button.active {
-  transform: translateX(4px);
+  transition: color 180ms ease, border-color 180ms ease;
 }
 
 .new-story-chapters button:focus-visible,
@@ -8924,22 +8919,6 @@ textarea:focus,
   letter-spacing: .05em;
 }
 
-@keyframes new-map-route-flow {
-  to {
-    stroke-dashoffset: -64;
-  }
-}
-
-@keyframes new-map-truck-motion {
-  from {
-    transform: translateX(-8px);
-  }
-
-  to {
-    transform: translateX(8px);
-  }
-}
-
 @media (max-width: 1023px) {
   .new-map-art-three .new-map-art-illustration {
     display: block;
@@ -8959,9 +8938,7 @@ textarea:focus,
 
 @media (prefers-reduced-motion: reduce) {
   .new-map-route,
-  .new-map-truck,
   .new-story-view,
-  .new-desk-content,
   .new-driver,
   .new-desk-panel {
     animation: none !important;
@@ -9012,7 +8989,7 @@ textarea:focus,
 .new-subtabs button:active,
 .new-mobile-chapters button:active,
 .new-story-controls button:active {
-  transform: scale(.97);
+  transform: scale(.99);
 }
 
 @media (hover: hover) {

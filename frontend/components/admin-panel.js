@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import AppShell from "./app-shell";
-import { fetchCurrentUser } from "../lib/auth-api";
+import { useAuthSession } from "./auth-guard";
+import RouteSkeleton, { SkeletonRows } from "./route-skeleton";
 import {
   adjustAdminStock,
   createAdminPart,
@@ -285,7 +286,7 @@ function Pagination({ page, pages, onChange }) {
 
 export default function AdminPanel() {
   const [section, setSection] = useState("overview");
-  const [currentUser, setCurrentUser] = useState(null);
+  const { user: currentUser } = useAuthSession();
   const [summary, setSummary] = useState(null);
   const [partsData, setPartsData] = useState({ parts: [], page: 1, pages: 0, total: 0 });
   const [usersData, setUsersData] = useState({ users: [], page: 1, pages: 0, total: 0 });
@@ -313,10 +314,9 @@ export default function AdminPanel() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([fetchCurrentUser(), fetchAdminSummary()])
-      .then(([user, nextSummary]) => {
+    fetchAdminSummary()
+      .then((nextSummary) => {
         if (!active) return;
-        setCurrentUser(user);
         setSummary(nextSummary);
       })
       .catch((requestError) => {
@@ -514,6 +514,7 @@ export default function AdminPanel() {
               aria-current={section === key ? "page" : undefined}
               onClick={() => {
                 setSection(key);
+                setLoading(key !== "overview");
                 setError("");
                 setStatus("");
               }}
@@ -527,7 +528,7 @@ export default function AdminPanel() {
         {status && <p className="form-success-summary" role="status">{status}</p>}
 
         {loading && !summary ? (
-          <p className="admin-feedback" role="status">Loading platform data…</p>
+          <RouteSkeleton variant="admin" />
         ) : null}
         {section === "overview" && summary && (
           <>
@@ -584,7 +585,7 @@ export default function AdminPanel() {
               <div><h2 id="admin-parts-title">{section === "stock" ? "Stock management" : "Parts inventory"}</h2><p>{partsData.total} active inventory records</p></div>
               {section === "parts" && <button type="button" className="admin-button" onClick={() => setPartDialog({ part: null })}>Add part</button>}
             </div>
-            <form className="admin-filter-bar" onSubmit={(event) => { event.preventDefault(); setPartFilters({ q: partSearch.trim(), status: partStatusFilter, page: 1 }); }}>
+            <form className="admin-filter-bar" onSubmit={(event) => { event.preventDefault(); setLoading(true); setPartFilters({ q: partSearch.trim(), status: partStatusFilter, page: 1 }); }}>
               <label>Search inventory<input type="search" value={partSearch} onChange={(event) => setPartSearch(event.target.value)} placeholder="Name, SKU, category, vehicle" /></label>
               <label>Availability
                 <select value={partStatusFilter} onChange={(event) => setPartStatusFilter(event.target.value)}>
@@ -596,7 +597,7 @@ export default function AdminPanel() {
               </label>
               <button type="submit" className="admin-button admin-button-secondary">Search</button>
             </form>
-            {loading ? <p className="admin-feedback" role="status">Loading inventory…</p> : partsData.parts.length === 0 ? <p className="admin-feedback">No matching inventory records.</p> : (
+            {loading ? <div className="admin-skeleton-status" role="status" aria-label="Loading inventory"><span className="sr-only">Loading inventory…</span><SkeletonRows count={5} /></div> : partsData.parts.length === 0 ? <p className="admin-feedback">No matching inventory records.</p> : (
               <div className="admin-table-wrap">
                 <table className="admin-data-table">
                   <thead><tr><th>Part / SKU</th><th>Category / Compatibility</th><th>Stock</th><th>Unit price</th><th>Status</th><th>Created / Updated</th><th>Actions</th></tr></thead>
@@ -624,7 +625,7 @@ export default function AdminPanel() {
                 </table>
               </div>
             )}
-            <Pagination page={partsData.page || 1} pages={partsData.pages || 0} onChange={(page) => setPartFilters((current) => ({ ...current, page }))} />
+            <Pagination page={partsData.page || 1} pages={partsData.pages || 0} onChange={(page) => { setLoading(true); setPartFilters((current) => ({ ...current, page })); }} />
           </section>
         )}
 
@@ -633,13 +634,13 @@ export default function AdminPanel() {
             <div className="admin-panel-heading">
               <div><h2 id="admin-users-title">User management</h2><p>{usersData.total} registered accounts</p></div>
             </div>
-            <form className="admin-filter-bar" onSubmit={(event) => { event.preventDefault(); setUserFilters({ q: userSearch.trim(), role: userRoleFilter, status: userStatusFilter, page: 1 }); }}>
+            <form className="admin-filter-bar" onSubmit={(event) => { event.preventDefault(); setLoading(true); setUserFilters({ q: userSearch.trim(), role: userRoleFilter, status: userStatusFilter, page: 1 }); }}>
               <label>Search users<input type="search" value={userSearch} onChange={(event) => setUserSearch(event.target.value)} placeholder="Name or email" /></label>
               <label>Role<select value={userRoleFilter} onChange={(event) => setUserRoleFilter(event.target.value)}><option value="">All roles</option><option value="user">User</option><option value="admin">Admin</option></select></label>
               <label>Account status<select value={userStatusFilter} onChange={(event) => setUserStatusFilter(event.target.value)}><option value="">All statuses</option><option value="active">Active</option><option value="suspended">Suspended</option><option value="deleted">Deleted</option></select></label>
               <button type="submit" className="admin-button admin-button-secondary">Search</button>
             </form>
-            {loading ? <p className="admin-feedback" role="status">Loading users…</p> : usersData.users.length === 0 ? <p className="admin-feedback">No matching users.</p> : (
+            {loading ? <div className="admin-skeleton-status" role="status" aria-label="Loading users"><span className="sr-only">Loading users…</span><SkeletonRows count={5} /></div> : usersData.users.length === 0 ? <p className="admin-feedback">No matching users.</p> : (
               <div className="admin-user-list">
                 {usersData.users.map((user) => {
                   const isSelf = user.id === currentUser?.id;
@@ -673,14 +674,14 @@ export default function AdminPanel() {
                 })}
               </div>
             )}
-            <Pagination page={usersData.page || 1} pages={usersData.pages || 0} onChange={(page) => setUserFilters((current) => ({ ...current, page }))} />
+            <Pagination page={usersData.page || 1} pages={usersData.pages || 0} onChange={(page) => { setLoading(true); setUserFilters((current) => ({ ...current, page })); }} />
           </section>
         )}
 
         {section === "activity" && (
           <section className="admin-panel-card" aria-labelledby="admin-activity-title">
             <div className="admin-panel-heading"><div><h2 id="admin-activity-title">Administrative activity</h2><p>Append-only history of administrator changes.</p></div></div>
-            {loading ? <p className="admin-feedback" role="status">Loading activity…</p> : activityData.activities.length === 0 ? <p className="admin-feedback">No administrative actions have been recorded.</p> : (
+            {loading ? <div className="admin-skeleton-status" role="status" aria-label="Loading activity"><span className="sr-only">Loading activity…</span><SkeletonRows count={5} /></div> : activityData.activities.length === 0 ? <p className="admin-feedback">No administrative actions have been recorded.</p> : (
               <div className="admin-activity-list">
                 {activityData.activities.map((item) => (
                   <article key={item.id}>
@@ -692,7 +693,7 @@ export default function AdminPanel() {
                 ))}
               </div>
             )}
-            <Pagination page={activityData.page || 1} pages={activityData.pages || 0} onChange={(page) => setActivityData((current) => ({ ...current, page }))} />
+            <Pagination page={activityData.page || 1} pages={activityData.pages || 0} onChange={(page) => { setLoading(true); setActivityData((current) => ({ ...current, page })); }} />
           </section>
         )}
 

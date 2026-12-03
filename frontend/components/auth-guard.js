@@ -2,11 +2,25 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { fetchCurrentUser } from "../lib/auth-api";
 import { getSafeReturnPath } from "../lib/safe-return-path";
+import RouteSkeleton from "./route-skeleton";
 
 const publicPaths = new Set(["/", "/login", "/signin", "/signup", "/register"]);
+const AuthSessionContext = createContext({ user: null });
+
+export function useAuthSession() {
+  return useContext(AuthSessionContext);
+}
 
 export default function AuthGuard({ children }) {
   const pathname = usePathname();
@@ -14,6 +28,7 @@ export default function AuthGuard({ children }) {
   const [sessionStatus, setSessionStatus] = useState("checking");
   const [guardError, setGuardError] = useState("");
   const [user, setUser] = useState(null);
+  const authSession = useMemo(() => ({ user }), [user]);
   const validationId = useRef(0);
   const isPublicPath = publicPaths.has(pathname);
 
@@ -82,7 +97,13 @@ export default function AuthGuard({ children }) {
     }
   }, [isPublicPath, pathname, router, sessionStatus, user]);
 
-  if (isPublicPath) return children;
+  if (isPublicPath) {
+    return (
+      <AuthSessionContext.Provider value={authSession}>
+        {children}
+      </AuthSessionContext.Provider>
+    );
+  }
   if (sessionStatus === "error") {
     return (
       <main className="auth-route-loading">
@@ -97,10 +118,12 @@ export default function AuthGuard({ children }) {
   }
   if (sessionStatus !== "authenticated") {
     return (
-      <main className="auth-route-loading" role="status" aria-live="polite">
-        {sessionStatus === "checking" ? "Checking your session…" : "Redirecting to sign in…"}
-      </main>
+      <RouteSkeleton variant="session" />
     );
   }
-  return children;
+  return (
+    <AuthSessionContext.Provider value={authSession}>
+      {children}
+    </AuthSessionContext.Provider>
+  );
 }

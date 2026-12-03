@@ -18,10 +18,10 @@ test("admin API loads platform summary and users with cookie credentials", async
     if (url.endsWith("/summary")) {
       return { ok: true, status: 200, json: async () => ({ success: true, data: { users: 2, vehicles: 1 } }) };
     }
-    return { ok: true, status: 200, json: async () => ({ success: true, data: { users: [] } }) };
+    return { ok: true, status: 200, json: async () => ({ success: true, data: { users: [], total: 0 } }) };
   };
   assert.equal((await fetchAdminSummary()).users, 2);
-  assert.deepEqual(await fetchAdminUsers(), []);
+  assert.deepEqual(await fetchAdminUsers(), { users: [], total: 0 });
   assert.equal(calls.every(({ options }) => options.credentials === "include"), true);
 });
 

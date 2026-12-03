@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import AppShell from "../components/app-shell";
-import { fetchCurrentUser } from "../lib/auth-api";
+import { useAuthSession } from "../components/auth-guard";
+import { SkeletonCards, SkeletonRows } from "../components/route-skeleton";
 import { fetchDiagnostics } from "../lib/diagnostics-api";
 import { fetchMaintenance } from "../lib/maintenance-api";
 import { fetchVehicles } from "../lib/vehicles-api";
@@ -137,21 +138,7 @@ export default function Home() {
     maintenance: "",
   });
   const [reloadVersion, setReloadVersion] = useState(0);
-  const [user, setUser] = useState(null);
-
-  useEffect(() => {
-    let active = true;
-    fetchCurrentUser()
-      .then((currentUser) => {
-        if (active) setUser(currentUser);
-      })
-      .catch(() => {
-        if (active) setUser(null);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const { user } = useAuthSession();
 
   function retryDashboardLoad() {
     setIsLoading(true);
@@ -282,11 +269,6 @@ export default function Home() {
           </Link>
         </section>
 
-        {isLoading && (
-          <p className="dashboard-feedback" role="status" aria-live="polite">
-            Loading your saved fleet and activity…
-          </p>
-        )}
         {loadErrors.vehicles && (
           <div className="dashboard-load-error" role="alert">
             <p>{loadErrors.vehicles}</p>
@@ -305,9 +287,16 @@ export default function Home() {
             <h2 id="overview-title">Fleet overview</h2>
           </div>
           <div className="overview-grid">
-            {overviewItems.map((item) => (
-              <OverviewCard item={item} key={item.label} />
-            ))}
+            {isLoading ? (
+              <div className="dashboard-skeleton-status" role="status" aria-label="Loading fleet overview">
+                <span className="sr-only">Loading fleet overview…</span>
+                <SkeletonCards count={4} />
+              </div>
+            ) : (
+              overviewItems.map((item) => (
+                <OverviewCard item={item} key={item.label} />
+              ))
+            )}
           </div>
         </section>
 
@@ -341,9 +330,10 @@ export default function Home() {
                   </button>
                 </div>
               ) : isLoading || diagnostics === null ? (
-                <p className="dashboard-empty-state" role="status">
-                  Loading diagnostic records…
-                </p>
+                <div className="dashboard-skeleton-status" role="status" aria-label="Loading diagnostic activity">
+                  <span className="sr-only">Loading diagnostic activity…</span>
+                  <SkeletonRows count={3} />
+                </div>
               ) : recentDiagnostics.length === 0 ? (
                 <p className="dashboard-empty-state">
                   No diagnostic records have been saved yet.
@@ -411,9 +401,10 @@ export default function Home() {
                   </button>
                 </div>
               ) : isLoading || maintenance === null ? (
-                <p className="dashboard-empty-state" role="status">
-                  Loading maintenance records…
-                </p>
+                <div className="dashboard-skeleton-status" role="status" aria-label="Loading upcoming maintenance">
+                  <span className="sr-only">Loading upcoming maintenance…</span>
+                  <SkeletonRows count={3} />
+                </div>
               ) : upcomingMaintenance.length === 0 ? (
                 <p className="dashboard-empty-state">
                   No upcoming maintenance is scheduled.

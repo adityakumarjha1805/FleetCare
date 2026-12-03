@@ -219,7 +219,9 @@ router.post('/', writeVehicleAccess, async (req, res, next) => {
 
 router.get('/', readVehicleAccess, async (req, res, next) => {
   try {
-    const vehicles = await Vehicle.find(organizationFilter(req)).sort({ createdAt: -1 });
+    const vehicles = await Vehicle.find(organizationFilter(req))
+      .sort({ createdAt: -1 })
+      .lean();
     return res.json({
       success: true,
       data: { vehicles: vehicles.map(safeVehicle) },

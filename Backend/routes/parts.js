@@ -201,7 +201,7 @@ router.get('/', catalogAccess, async (req, res, next) => {
       filter.category = req.query.category.trim();
     }
 
-    const parts = await Part.find(filter).sort({ category: 1, name: 1 });
+    const parts = await Part.find(filter).sort({ category: 1, name: 1 }).lean();
     return res.json({
       success: true,
       data: { parts: parts.map(safePart), sampleCatalog: true },
@@ -220,7 +220,8 @@ router.get('/requests', catalogAccess, async (req, res, next) => {
   try {
     const requests = await PartsRequest.find(filter)
       .populate('vehicle', 'vehicleName registrationNumber')
-      .sort({ createdAt: -1 });
+      .sort({ createdAt: -1 })
+      .lean();
     return res.json({
       success: true,
       data: { requests: requests.map(safeRequest) },

@@ -200,7 +200,8 @@ router.get('/', readRequestAccess, async (req, res, next) => {
   try {
     const requests = await ServiceRequest.find(filter)
       .populate('vehicle', 'vehicleName registrationNumber')
-      .sort({ requestedDate: -1 });
+      .sort({ requestedDate: -1 })
+      .lean();
     return res.json({
       success: true,
       data: { requests: requests.map(safeRequest) },

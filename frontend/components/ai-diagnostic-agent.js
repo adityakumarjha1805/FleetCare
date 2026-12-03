@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import AppShell from "./app-shell";
+import RouteSkeleton from "./route-skeleton";
 import {
   analyzeDiagnostic,
   fetchDiagnosticProviderStatus,
@@ -306,21 +307,17 @@ export default function AIDiagnosticAgent() {
           </p>
         )}
 
-        {(isLoading || isAnalyzing) && (
+        {isLoading ? (
+          <RouteSkeleton variant="agentResults" />
+        ) : isAnalyzing ? (
           <div className="ai-agent-loading" role="status" aria-live="polite">
             <span className="agent-loading-spinner" aria-hidden="true" />
             <div>
-              <strong>
-                {isLoading ? "Loading saved records…" : "Preparing analysis…"}
-              </strong>
-              <span>
-                {isLoading
-                  ? "Retrieving your authenticated fleet data."
-                  : "Reviewing the selected diagnostic record."}
-              </span>
+              <strong>Preparing analysis…</strong>
+              <span>Reviewing the selected diagnostic record.</span>
             </div>
           </div>
-        )}
+        ) : null}
 
         {!analysis && !isLoading && !isAnalyzing && (
           <section

@@ -284,7 +284,8 @@ router.get('/', readDiagnosticAccess, async (req, res, next) => {
   try {
     const records = await DiagnosticRecord.find(filter)
       .populate('vehicle', 'vehicleName registrationNumber')
-      .sort({ dateDetected: -1, createdAt: -1 });
+      .sort({ dateDetected: -1, createdAt: -1 })
+      .lean();
     return res.json({
       success: true,
       data: { diagnostics: records.map(safeDiagnostic) },

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import AppShell from "./app-shell";
+import RouteSkeleton from "./route-skeleton";
 import {
   completeMaintenance,
   createMaintenance,
@@ -927,9 +928,7 @@ export default function MaintenanceManagement() {
           </div>
 
           {isLoading ? (
-            <div className="vehicle-empty-state" role="status">
-              Loading maintenance records...
-            </div>
+            <RouteSkeleton variant="table" />
           ) : visibleRecords.length > 0 ? (
             <>
               <div className="maintenance-table-wrap">

@@ -118,12 +118,22 @@ before(async () => {
     vehicles.set(vehicle._id.toString(), vehicle);
     return vehicle;
   };
-  Vehicle.find = (filter) => ({
-    sort: async () =>
-      [...vehicles.values()]
+  Vehicle.find = (filter) => {
+    const records = [...vehicles.values()]
         .filter((vehicle) => matches(vehicle, filter))
-        .sort((a, b) => b.createdAt - a.createdAt),
-  });
+        .sort((a, b) => b.createdAt - a.createdAt);
+    return {
+      sort() {
+        return this;
+      },
+      lean() {
+        return this;
+      },
+      then(resolve, reject) {
+        return Promise.resolve(records).then(resolve, reject);
+      },
+    };
+  };
   Vehicle.findOne = async (filter) => findVehicle(filter);
   Vehicle.findOneAndUpdate = async (filter, update) => {
     const vehicle = findVehicle(filter);

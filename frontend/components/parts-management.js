@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import AppShell from "./app-shell";
-import { fetchCurrentUser } from "../lib/auth-api";
+import { useAuthSession } from "./auth-guard";
 import { fetchVehicles } from "../lib/vehicles-api";
+import RouteSkeleton from "./route-skeleton";
 import {
   createPartsRequest,
   fetchParts,
@@ -287,7 +288,7 @@ function RequestList({ requests, isAdmin, onReview, reviewId, reviewNotes, setRe
 }
 
 export default function PartsManagement() {
-  const [user, setUser] = useState(null);
+  const { user } = useAuthSession();
   const [parts, setParts] = useState([]);
   const [vehicles, setVehicles] = useState([]);
   const [requests, setRequests] = useState([]);
@@ -303,13 +304,11 @@ export default function PartsManagement() {
   useEffect(() => {
     const controller = new AbortController();
     async function loadPartsManagement() {
-      const [currentUser, catalog, vehicleList, requestList] = await Promise.all([
-        fetchCurrentUser(),
+      const [catalog, vehicleList, requestList] = await Promise.all([
         fetchParts({ signal: controller.signal }),
         fetchVehicles({ signal: controller.signal }),
         fetchPartsRequests({ signal: controller.signal }),
       ]);
-      setUser(currentUser);
       setParts(catalog);
       setVehicles(vehicleList);
       setRequests(requestList);
@@ -382,7 +381,7 @@ export default function PartsManagement() {
         {feedback.error && <p className="form-error-summary" role="alert">{feedback.error}</p>}
         {feedback.success && <p className="form-success-summary" role="status">{feedback.success}</p>}
         {isLoading ? (
-          <p className="parts-feedback" role="status">Loading parts management…</p>
+          <RouteSkeleton variant="parts" />
         ) : (
           <>
             <PartsCatalog

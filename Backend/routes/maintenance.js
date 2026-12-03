@@ -205,7 +205,8 @@ router.get('/', maintenanceAccess, async (req, res, next) => {
   try {
     const records = await MaintenanceRecord.find(filter)
       .populate('vehicle', 'vehicleName registrationNumber')
-      .sort({ maintenanceDate: 1, createdAt: -1 });
+      .sort({ maintenanceDate: 1, createdAt: -1 })
+      .lean();
     return res.json({
       success: true,
       data: { maintenance: records.map(safeMaintenance) },

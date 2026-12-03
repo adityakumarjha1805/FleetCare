@@ -65,6 +65,9 @@ function makeQuery(value) {
     sort() {
       return this;
     },
+    lean() {
+      return this;
+    },
     then(resolve, reject) {
       return Promise.resolve(value).then(resolve, reject);
     },

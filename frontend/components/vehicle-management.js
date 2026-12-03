@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import AppShell from "./app-shell";
+import RouteSkeleton from "./route-skeleton";
 import {
   createVehicle as createVehicleRequest,
   fetchVehicles,
@@ -714,9 +715,7 @@ export default function VehicleManagement() {
           </div>
 
           {isLoadingVehicles ? (
-            <p className="form-data-note" role="status" aria-live="polite">
-              Loading your vehicles...
-            </p>
+            <RouteSkeleton variant="table" />
           ) : vehicleLoadError ? (
             <div className="vehicle-empty-state" role="alert">
               <h3>Unable to load vehicles</h3>

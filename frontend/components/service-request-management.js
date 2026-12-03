@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import AppShell from "./app-shell";
+import RouteSkeleton from "./route-skeleton";
 import {
   cancelServiceRequest,
   createServiceRequest,
@@ -1036,9 +1037,7 @@ export default function ServiceRequestManagement() {
           </div>
 
           {isLoading ? (
-            <div className="vehicle-empty-state" role="status">
-              Loading service requests...
-            </div>
+            <RouteSkeleton variant="table" />
           ) : visibleRequests.length > 0 ? (
             <>
               <div className="service-request-table-wrap">

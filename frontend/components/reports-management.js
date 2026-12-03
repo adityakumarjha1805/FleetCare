@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import AppShell from "./app-shell";
 import { fetchReportSummary } from "../lib/reports-api";
 import { maxChartValue } from "../lib/reports-utils";
+import RouteSkeleton from "./route-skeleton";
 
 const colors = ["#5278e8", "#32a58b", "#e7a842", "#d05b72", "#8d6bd1"];
 
@@ -149,7 +150,7 @@ export default function ReportsManagement() {
           </div>
         )}
         {isLoading ? (
-          <p className="report-feedback" role="status">Loading organization reports…</p>
+          <RouteSkeleton variant="reports" />
         ) : report ? (
           <>
             <section className="report-summary-grid" aria-label="Report summary">

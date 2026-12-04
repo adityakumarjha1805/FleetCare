@@ -7,6 +7,13 @@ export class NotificationsApiError extends ApiError {
   }
 }
 
+// Short-lived cache for unread notification count to avoid repeated API calls
+// on every protected-page navigation (AppShell mounts NotificationCenter on
+// every route). 30 seconds is enough to keep the badge accurate while cutting
+// redundant network round-trips.
+const UNREAD_COUNT_CACHE_TTL_MS = 30 * 1000;
+let unreadCountCache = { count: null, fetchedAt: 0 };
+
 async function requestNotifications(path, options = {}) {
   try {
     return await apiRequest(`/notifications${path}`, options);
@@ -31,6 +38,14 @@ export async function fetchNotifications({ signal } = {}) {
 }
 
 export async function fetchUnreadNotificationCount({ signal } = {}) {
+  const now = Date.now();
+  if (
+    unreadCountCache.count !== null &&
+    now - unreadCountCache.fetchedAt < UNREAD_COUNT_CACHE_TTL_MS
+  ) {
+    return unreadCountCache.count;
+  }
+
   const data = await requestNotifications("/unread-count", { signal });
   if (!Number.isInteger(data?.count) || data.count < 0) {
     throw new NotificationsApiError(
@@ -39,7 +54,15 @@ export async function fetchUnreadNotificationCount({ signal } = {}) {
       "INVALID_RESPONSE",
     );
   }
+  unreadCountCache = { count: data.count, fetchedAt: now };
   return data.count;
+}
+
+/**
+ * Clear the unread count cache (called after marking notifications read).
+ */
+export function clearUnreadCountCache() {
+  unreadCountCache = { count: null, fetchedAt: 0 };
 }
 
 export async function markNotificationRead(id) {

@@ -5,6 +5,12 @@ const User = require('../models/User');
 
 const unsafeMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
+// Short-lived in-memory cache for authenticated user lookups. JWTs expire in
+// 1 hour, so a 1-minute cache avoids repeated MongoDB round-trips during
+// normal navigation while still picking up account status changes quickly.
+const USER_CACHE_TTL_MS = 60 * 1000;
+const userCache = new Map(); // userId => { user, expiresAt }
+
 function unauthorized(res, message) {
   return res.status(401).json({
     success: false,
@@ -40,6 +46,19 @@ function getCookieValue(req, name) {
     }
   }
   return null;
+}
+
+function buildReqUser(user) {
+  return {
+    id: user._id.toString(),
+    name: user.name,
+    email: user.email,
+    role: user.role === 'admin' ? 'admin' : 'user',
+    accountStatus: user.accountStatus || 'active',
+    onboardingCompleted: user.onboardingCompleted !== false,
+    createdAt: user.createdAt,
+    updatedAt: user.updatedAt,
+  };
 }
 
 async function authenticate(req, res, next) {
@@ -84,26 +103,37 @@ async function authenticate(req, res, next) {
     return unauthorized(res, 'Invalid or expired authentication token');
   }
 
+  const userId = payload.sub;
+  const now = Date.now();
+
+  // Serve cached user if still fresh (avoids MongoDB hit on every API call).
+  const cached = userCache.get(userId);
+  if (cached && cached.expiresAt > now) {
+    req.user = cached.user;
+    return next();
+  }
+
   try {
-    const user = await User.findById(payload.sub);
+    const user = await User.findById(userId);
     if (!user || ['suspended', 'deleted'].includes(user.accountStatus)) {
       return unauthorized(res, 'Invalid or expired authentication token');
     }
 
-    req.user = {
-      id: user._id.toString(),
-      name: user.name,
-      email: user.email,
-      role: user.role === 'admin' ? 'admin' : 'user',
-      accountStatus: user.accountStatus || 'active',
-      onboardingCompleted: user.onboardingCompleted !== false,
-      createdAt: user.createdAt,
-      updatedAt: user.updatedAt,
-    };
+    req.user = buildReqUser(user);
+    userCache.set(userId, { user: req.user, expiresAt: now + USER_CACHE_TTL_MS });
     next();
   } catch (error) {
     next(error);
   }
 }
 
+/**
+ * Clear the cached user for a given userId (called on logout, role change,
+ * suspension, etc.).
+ */
+function clearUserCache(userId) {
+  userCache.delete(userId);
+}
+
 module.exports = authenticate;
+module.exports.clearUserCache = clearUserCache;

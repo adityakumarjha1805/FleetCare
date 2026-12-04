@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { useAuthSession } from "./auth-guard";
 import { logoutUser } from "../lib/auth-api";
 import {
+  clearUnreadCountCache,
   fetchNotifications,
   fetchUnreadNotificationCount,
   markAllNotificationsRead,
@@ -190,6 +191,7 @@ function NotificationCenter() {
         current.map((item) => (item.id === updated.id ? updated : item)),
       );
       setUnreadCount((count) => Math.max(0, count - 1));
+      clearUnreadCountCache();
     } catch (requestError) {
       setError(requestError.message || "Unable to update notification.");
     }
@@ -202,6 +204,7 @@ function NotificationCenter() {
         current.map((notification) => ({ ...notification, read: true })),
       );
       setUnreadCount(0);
+      clearUnreadCountCache();
       setActionMessage("All notifications marked as read.");
     } catch (requestError) {
       setError(requestError.message || "Unable to update notifications.");

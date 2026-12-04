@@ -5,6 +5,7 @@ const mongoose = require('mongoose');
 const config = require('../config/env');
 const User = require('../models/User');
 const authenticate = require('../middleware/authenticate');
+const { clearUserCache } = require('../middleware/authenticate');
 const { loginRateLimiter, registrationRateLimiter } = require('../middleware/authRateLimit');
 const {
   AUTH_COOKIE_NAME,

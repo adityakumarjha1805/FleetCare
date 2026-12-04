@@ -31,6 +31,9 @@ export default function AuthGuard({ children }) {
   const authSession = useMemo(() => ({ user }), [user]);
   const validationId = useRef(0);
   const isPublicPath = publicPaths.has(pathname);
+  // Track whether we have already performed an initial session verification.
+  // Prevents redundant /api/auth/me calls on navigation between protected pages.
+  const hasVerified = useRef(false);
 
   const verifySession = useCallback(async () => {
     const requestId = ++validationId.current;
@@ -41,22 +44,30 @@ export default function AuthGuard({ children }) {
       if (requestId === validationId.current) {
         setUser(currentUser);
         setSessionStatus("authenticated");
+        hasVerified.current = true;
       }
     } catch (error) {
       if (requestId !== validationId.current) return;
       if (error.status === 401) {
         setSessionStatus("unauthenticated");
+        hasVerified.current = true;
         return;
       }
       setGuardError(error.message || "Unable to verify your session right now.");
       setSessionStatus("error");
+      hasVerified.current = true;
     }
   }, []);
 
   useEffect(() => {
     if (isPublicPath) return undefined;
-    const timer = window.setTimeout(verifySession, 0);
-    return () => window.clearTimeout(timer);
+    // Only verify once initially. Subsequent navigations between protected paths
+    // rely on the session cache in fetchCurrentUser (5-minute TTL).
+    if (!hasVerified.current) {
+      const timer = window.setTimeout(verifySession, 0);
+      return () => window.clearTimeout(timer);
+    }
+    return undefined;
   }, [isPublicPath, verifySession]);
 
   useEffect(() => {
@@ -64,16 +75,19 @@ export default function AuthGuard({ children }) {
       validationId.current += 1;
       setUser(null);
       setSessionStatus("unauthenticated");
+      hasVerified.current = true;
     }
     function handleAuthenticated(event) {
       validationId.current += 1;
       setUser(event.detail?.user || null);
       setSessionStatus("authenticated");
+      hasVerified.current = true;
     }
     function handleSessionEnded() {
       validationId.current += 1;
       setUser(null);
       setSessionStatus("unauthenticated");
+      hasVerified.current = true;
     }
     window.addEventListener("fleetcare:unauthorized", handleUnauthorized);
     window.addEventListener("fleetcare:session-authenticated", handleAuthenticated);

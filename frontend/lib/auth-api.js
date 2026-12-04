@@ -1,6 +1,13 @@
-import { ApiError, getApiBaseUrl } from "./api-client.js";
+import { ApiError, clearResponseCache, getApiBaseUrl } from "./api-client.js";
 
 let currentUserRequest;
+
+// In-memory session cache to avoid repeated /api/auth/me calls during navigation.
+// The session is short-lived (JWT is 1h) so a 5-minute cache is safe and
+// eliminates redundant session checks on normal navigation.
+const SESSION_CACHE_TTL_MS = 5 * 60 * 1000;
+let cachedUser = null;
+let cachedUserAt = 0;
 
 async function requestAuth(path, body) {
   const baseUrl = getApiBaseUrl();
@@ -85,6 +92,9 @@ export function getAuthErrorMessage(error) {
 export async function loginUser({ email, password }) {
   const data = await requestAuth("login", { email, password });
   const user = assertUser(data?.user);
+  // Populate session cache so the immediate post-login navigation skips /api/auth/me.
+  cachedUser = user;
+  cachedUserAt = Date.now();
   window.dispatchEvent(
     new CustomEvent("fleetcare:session-authenticated", { detail: { user } }),
   );
@@ -95,6 +105,8 @@ export async function completeOnboarding() {
   try {
     const data = await requestAuth("onboarding/complete", {});
     const user = assertUser(data?.user);
+    cachedUser = user;
+    cachedUserAt = Date.now();
     window.dispatchEvent(
       new CustomEvent("fleetcare:onboarding-completed", { detail: { user } }),
     );
@@ -112,6 +124,12 @@ export function fetchCurrentUser() {
     return Promise.reject(
       new ApiError("Authentication is required.", 401, "UNAUTHORIZED"),
     );
+  }
+
+  // Return cached session if still fresh (avoids repeated /api/auth/me hits).
+  const now = Date.now();
+  if (cachedUser && now - cachedUserAt < SESSION_CACHE_TTL_MS) {
+    return Promise.resolve(cachedUser);
   }
 
   if (currentUserRequest) return currentUserRequest;
@@ -146,6 +164,9 @@ export function fetchCurrentUser() {
     }
 
     if (!response.ok || payload?.success !== true) {
+      // Clear stale cache on auth failure.
+      cachedUser = null;
+      cachedUserAt = 0;
       throw new ApiError(
         payload?.error?.message || "Unable to verify your session.",
         response.status,
@@ -153,13 +174,24 @@ export function fetchCurrentUser() {
       );
     }
 
-    return assertUser(payload.data?.user);
+    const user = assertUser(payload.data?.user);
+    cachedUser = user;
+    cachedUserAt = Date.now();
+    return user;
   })();
 
   currentUserRequest = request.finally(() => {
     currentUserRequest = null;
   });
   return currentUserRequest;
+}
+
+/**
+ * Clear the cached session (called on logout or explicit session end).
+ */
+export function clearSessionCache() {
+  cachedUser = null;
+  cachedUserAt = 0;
 }
 
 export async function logoutUser() {
@@ -171,5 +203,7 @@ export async function logoutUser() {
     }
     throw error;
   }
+  clearSessionCache();
+  clearResponseCache();
   window.dispatchEvent(new Event("fleetcare:session-ended"));
 }

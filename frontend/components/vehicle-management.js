@@ -54,6 +54,7 @@ function formatOdometer(value) {
 function toDisplayVehicle(vehicle) {
   return {
     id: vehicle.id,
+    vehicleId: vehicle.vehicleId || null,
     name: vehicle.vehicleName,
     registrationNumber: vehicle.registrationNumber,
     manufacturer: vehicle.make,
@@ -354,6 +355,12 @@ function VehicleDialog({
               </button>
             </div>
             <dl className="vehicle-details-grid">
+              {selectedVehicle.vehicleId && (
+                <div>
+                  <dt>Vehicle ID</dt>
+                  <dd>{selectedVehicle.vehicleId}</dd>
+                </div>
+              )}
               <div>
                 <dt>Registration number</dt>
                 <dd>{selectedVehicle.registrationNumber}</dd>
@@ -741,7 +748,7 @@ export default function VehicleManagement() {
                       <div className="vehicle-card-title">
                         <h3 id={`vehicle-name-${vehicle.id}`}>{vehicle.name}</h3>
                         <span className="vehicle-registration">
-                          {vehicle.registrationNumber}
+                          {vehicle.vehicleId ? `${vehicle.vehicleId} · ` : ""}{vehicle.registrationNumber}
                         </span>
                       </div>
                       <StatusBadge status={vehicle.status} />

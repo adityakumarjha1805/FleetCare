@@ -7,6 +7,7 @@ process.env.JWT_SECRET = 'fleetcare-maintenance-tests-use-a-32-byte-secret';
 
 const app = require('../app');
 const config = require('../config/env');
+const Counter = require('../models/Counter');
 const DiagnosticRecord = require('../models/DiagnosticRecord');
 const MaintenanceRecord = require('../models/MaintenanceRecord');
 const ServiceRequest = require('../models/ServiceRequest');
@@ -17,10 +18,12 @@ const users = new Map();
 const vehicles = new Map();
 const maintenance = new Map();
 const requests = new Map();
+const counters = new Map();
 const originals = {
   userFindById: User.findById,
   vehicleFindOne: Vehicle.findOne,
   vehicleFindByIdAndUpdate: Vehicle.findByIdAndUpdate,
+  counterFindOneAndUpdate: Counter.findOneAndUpdate,
   diagnosticExists: DiagnosticRecord.exists,
   maintenanceCreate: MaintenanceRecord.create,
   maintenanceFind: MaintenanceRecord.find,
@@ -172,6 +175,17 @@ before(async () => {
   DiagnosticRecord.exists = async () => null;
   MaintenanceRecord.exists = async () => null;
   ServiceRequest.exists = async () => null;
+  Counter.findOneAndUpdate = async (filter, update, options = {}) => {
+    const counterId = filter._id;
+    let counter = counters.get(counterId);
+    if (!counter && options.upsert) {
+      counter = { _id: counterId, seq: 0 };
+      counters.set(counterId, counter);
+    }
+    if (!counter) return null;
+    counter.seq += update.$inc?.seq || 0;
+    return { ...counter };
+  };
 
   MaintenanceRecord.create = async (fields) => {
     const record = new MaintenanceRecord({
@@ -239,12 +253,14 @@ before(async () => {
 beforeEach(() => {
   maintenance.clear();
   requests.clear();
+  counters.clear();
 });
 
 after(async () => {
   User.findById = originals.userFindById;
   Vehicle.findOne = originals.vehicleFindOne;
   Vehicle.findByIdAndUpdate = originals.vehicleFindByIdAndUpdate;
+  Counter.findOneAndUpdate = originals.counterFindOneAndUpdate;
   DiagnosticRecord.exists = originals.diagnosticExists;
   MaintenanceRecord.create = originals.maintenanceCreate;
   MaintenanceRecord.find = originals.maintenanceFind;

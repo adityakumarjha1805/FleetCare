@@ -5,15 +5,16 @@ const ID_CONFIG = {
   vehicle: { prefix: 'VH', digits: 3, yearBased: false },
   part: { prefix: 'PRT', digits: 3, yearBased: false },
   serviceRequest: { prefix: 'SR', digits: 4, yearBased: true },
+  workOrder: { prefix: 'WO', digits: 3, yearBased: true },
 };
 
 /**
  * Generate a human-readable ID atomically using a MongoDB counter.
  *
- * Supported types: 'vehicle', 'part', 'serviceRequest'
+ * Supported types: 'vehicle', 'part', 'serviceRequest', 'workOrder'
  *
  * @param {string} type - The record type.
- * @returns {Promise<string>} The generated human-readable ID (e.g. 'VH-001', 'SR-2026-0042').
+ * @returns {Promise<string>} The generated human-readable ID (e.g. 'VH-001', 'SR-2026-0042', 'WO-2026-019').
  * @throws {Error} If the type is not supported.
  */
 async function generateHumanId(type) {

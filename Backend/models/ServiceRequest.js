@@ -6,7 +6,7 @@ const serviceRequestSchema = new mongoose.Schema(
       type: String,
       trim: true,
       uppercase: true,
-      match: /^SR-\d{4}-\d{4}$/,
+      match: /^SR-\d{4}-\d{4,}$/,
     },
     vehicle: {
       type: mongoose.Schema.Types.ObjectId,

@@ -6,7 +6,7 @@ const partSchema = new mongoose.Schema(
       type: String,
       trim: true,
       uppercase: true,
-      match: /^PRT-\d{3}$/,
+      match: /^PRT-\d{3,}$/,
     },
     name: {
       type: String,

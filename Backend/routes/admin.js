@@ -13,6 +13,7 @@ const PartsRequest = require('../models/PartsRequest');
 const Notification = require('../models/Notification');
 const Organization = require('../models/Organization');
 const { recordAdminAction, runAdminTransaction } = require('../services/adminTransactions');
+const { generateHumanId } = require('../utils/humanId');
 
 const router = express.Router();
 router.use(authenticate, authorize({ roles: ['admin'] }));
@@ -56,6 +57,7 @@ function safeUser(user) {
 function safePart(part) {
   return {
     id: part._id.toString(),
+    partId: part.partId || null,
     name: part.name,
     sku: part.partNumber,
     description: part.description || '',
@@ -78,6 +80,8 @@ function safeAuditRecord(record) {
     action: record.action,
     recordType: record.recordType,
     recordId: record.recordId.toString(),
+    humanReadableId: record.humanReadableId || record.recordId.toString(),
+    summary: record.summary || '',
     previousValue: record.previousValue,
     newValue: record.newValue,
     reason: record.reason || '',
@@ -333,6 +337,13 @@ router.post('/parts', async (req, res, next) => {
   if (error) return sendError(res, 400, 'INVALID_PART', error);
 
   try {
+    let partId;
+    try {
+      partId = await generateHumanId('part');
+    } catch (idError) {
+      return sendError(res, 500, 'HUMAN_ID_GENERATION_FAILED', 'Unable to generate part identifier');
+    }
+
     const part = await runAdminTransaction(async (session) => {
       const duplicate = await Part.findOne({ partNumber: values.partNumber }).session(session);
       if (duplicate) {
@@ -342,7 +353,7 @@ router.post('/parts', async (req, res, next) => {
         throw conflict;
       }
       const [created] = await Part.create(
-        [{ ...values, stockQuantity: 0, availability: 'out_of_stock', isSampleCatalog: false }],
+        [{ ...values, partId, stockQuantity: 0, availability: 'out_of_stock', isSampleCatalog: false }],
         { session },
       );
       await recordAdminAction(session, {
@@ -350,6 +361,7 @@ router.post('/parts', async (req, res, next) => {
         action: 'part.created',
         recordType: 'Part',
         recordId: created._id,
+        humanReadableId: partId,
         newValue: safePart(created),
       });
       return created;
@@ -392,6 +404,7 @@ router.patch('/parts/:id', async (req, res, next) => {
         action: 'part.updated',
         recordType: 'Part',
         recordId: updated._id,
+        humanReadableId: updated.partId || null,
         previousValue,
         newValue: safePart(updated),
       });
@@ -475,6 +488,7 @@ router.patch('/parts/:id/stock', async (req, res, next) => {
         action: 'part.stock_adjusted',
         recordType: 'Part',
         recordId: updated._id,
+        humanReadableId: updated.partId || null,
         previousValue: { stockQuantity: previousQuantity },
         newValue: { stockQuantity: updated.stockQuantity },
         reason: reason.value,
@@ -513,6 +527,7 @@ router.delete('/parts/:id', async (req, res, next) => {
         action: 'part.deleted',
         recordType: 'Part',
         recordId: archived._id,
+        humanReadableId: archived.partId || null,
         previousValue,
         newValue: { isArchived: true, status: 'discontinued' },
         reason: reason.value,
@@ -606,6 +621,7 @@ router.patch('/users/:id/role', async (req, res, next) => {
         action: 'user.role_changed',
         recordType: 'User',
         recordId: updated._id,
+        humanReadableId: updated.email,
         previousValue: { role: current.role },
         newValue: { role: updated.role },
         reason: reason.value,
@@ -652,6 +668,7 @@ router.patch('/users/:id/status', async (req, res, next) => {
         action: req.body.status === 'suspended' ? 'user.suspended' : 'user.activated',
         recordType: 'User',
         recordId: updated._id,
+        humanReadableId: updated.email,
         previousValue: { accountStatus: current.accountStatus || 'active' },
         newValue: { accountStatus: updated.accountStatus },
         reason: reason.value,
@@ -717,6 +734,7 @@ router.delete('/users/:id', async (req, res, next) => {
         action: 'user.deleted',
         recordType: 'User',
         recordId: current._id,
+        humanReadableId: current.email,
         previousValue: { role: current.role, accountStatus: current.accountStatus || 'active' },
         newValue: { accountStatus: 'deleted', mode: req.body.mode },
         reason: reason.value,

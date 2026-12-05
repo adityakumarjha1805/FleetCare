@@ -13,6 +13,7 @@ const {
   createWorkflowNotifications,
   platformRecipients,
 } = require('../services/notifications');
+const { computeVehicleStatus } = require('../utils/vehicleHealth');
 
 const router = express.Router();
 const serviceTypes = [
@@ -169,6 +170,15 @@ router.post('/', createRequestAccess, async (req, res, next) => {
       requestedDate: new Date(),
       status: 'Pending',
     });
+
+    // Recalculate vehicle health after creating a service request
+    try {
+      const healthStatus = await computeVehicleStatus(vehicle._id);
+      await Vehicle.findByIdAndUpdate(vehicle._id, { healthStatus });
+    } catch (healthError) {
+      console.error('Vehicle health recalculation failed after service request creation:', healthError.message);
+    }
+
     const recipients = await platformRecipients(['admin'], req.user.id);
     await createWorkflowNotifications({
       recipientIds: recipients,
@@ -319,6 +329,15 @@ router.patch('/:id', transitionRequestAccess, async (req, res, next) => {
         'The service request status changed before this update could be applied',
       );
     }
+
+    // Recalculate vehicle health after service request status transition
+    try {
+      const healthStatus = await computeVehicleStatus(updated.vehicle);
+      await Vehicle.findByIdAndUpdate(updated.vehicle, { healthStatus });
+    } catch (healthError) {
+      console.error('Vehicle health recalculation failed after service request status transition:', healthError.message);
+    }
+
     await createWorkflowNotifications({
       recipientIds: [current.owner],
       title: 'Service request status updated',
@@ -348,6 +367,15 @@ router.delete('/:id', createRequestAccess, async (req, res, next) => {
       }),
     ).populate('vehicle', 'vehicleName registrationNumber');
     if (!record) return notFound(res);
+
+    // Recalculate vehicle health after cancelling a service request
+    try {
+      const healthStatus = await computeVehicleStatus(record.vehicle);
+      await Vehicle.findByIdAndUpdate(record.vehicle, { healthStatus });
+    } catch (healthError) {
+      console.error('Vehicle health recalculation failed after service request cancellation:', healthError.message);
+    }
+
     return res.json({
       success: true,
       data: { request: safeRequest(record) },

@@ -2,6 +2,12 @@ const mongoose = require('mongoose');
 
 const partSchema = new mongoose.Schema(
   {
+    partId: {
+      type: String,
+      trim: true,
+      uppercase: true,
+      match: /^PRT-\d{3}$/,
+    },
     name: {
       type: String,
       required: true,
@@ -77,5 +83,6 @@ const partSchema = new mongoose.Schema(
 partSchema.index({ category: 1, name: 1 });
 partSchema.index({ name: 'text', partNumber: 'text', category: 'text' });
 partSchema.index({ isArchived: 1, status: 1, category: 1 });
+partSchema.index({ partId: 1 }, { unique: true, partialFilterExpression: { partId: { $exists: true, $ne: null } } });
 
 module.exports = mongoose.models.Part || mongoose.model('Part', partSchema);

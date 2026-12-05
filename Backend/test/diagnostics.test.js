@@ -9,6 +9,8 @@ process.env.DIAGNOSTIC_AI_PROVIDER = 'mock';
 const app = require('../app');
 const config = require('../config/env');
 const DiagnosticRecord = require('../models/DiagnosticRecord');
+const MaintenanceRecord = require('../models/MaintenanceRecord');
+const ServiceRequest = require('../models/ServiceRequest');
 const { createDiagnosticAnalysisService } = require('../services/diagnosticAnalysisService');
 const User = require('../models/User');
 const Vehicle = require('../models/Vehicle');
@@ -19,10 +21,14 @@ const records = new Map();
 const originals = {
   userFindById: User.findById,
   vehicleFindOne: Vehicle.findOne,
+  vehicleFindByIdAndUpdate: Vehicle.findByIdAndUpdate,
   diagnosticCreate: DiagnosticRecord.create,
   diagnosticFind: DiagnosticRecord.find,
   diagnosticFindOne: DiagnosticRecord.findOne,
   diagnosticFindOneAndUpdate: DiagnosticRecord.findOneAndUpdate,
+  diagnosticExists: DiagnosticRecord.exists,
+  maintenanceExists: MaintenanceRecord.exists,
+  serviceRequestExists: ServiceRequest.exists,
 };
 const ownerA = new mongoose.Types.ObjectId();
 const ownerB = new mongoose.Types.ObjectId();
@@ -133,6 +139,18 @@ before(async () => {
   vehicles.set(otherVehicle._id.toString(), otherVehicle);
   Vehicle.findOne = async (filter) =>
     [...vehicles.values()].find((vehicle) => matches(vehicle, filter)) || null;
+  Vehicle.findByIdAndUpdate = async (id, update) => {
+    const vehicleId = id?._id || id;
+    const vehicle = vehicles.get(vehicleId?.toString());
+    if (vehicle) {
+      Object.assign(vehicle, update.$set || update, { updatedAt: new Date() });
+    }
+    return vehicle || null;
+  };
+  DiagnosticRecord.exists = async (filter) =>
+    [...records.values()].some((record) => matches(record, filter)) ? { _id: true } : null;
+  MaintenanceRecord.exists = async () => null;
+  ServiceRequest.exists = async () => null;
 
   DiagnosticRecord.create = async (fields) => {
     const record = new DiagnosticRecord({
@@ -174,10 +192,14 @@ beforeEach(() => {
 after(async () => {
   User.findById = originals.userFindById;
   Vehicle.findOne = originals.vehicleFindOne;
+  Vehicle.findByIdAndUpdate = originals.vehicleFindByIdAndUpdate;
   DiagnosticRecord.create = originals.diagnosticCreate;
   DiagnosticRecord.find = originals.diagnosticFind;
   DiagnosticRecord.findOne = originals.diagnosticFindOne;
   DiagnosticRecord.findOneAndUpdate = originals.diagnosticFindOneAndUpdate;
+  DiagnosticRecord.exists = originals.diagnosticExists;
+  MaintenanceRecord.exists = originals.maintenanceExists;
+  ServiceRequest.exists = originals.serviceRequestExists;
 
   if (server) {
     await new Promise((resolve, reject) => {

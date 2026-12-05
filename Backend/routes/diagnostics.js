@@ -10,6 +10,7 @@ const {
   organizationValue,
   withOrganizationFilter,
 } = require('../utils/organizationAccess');
+const { computeVehicleStatus } = require('../utils/vehicleHealth');
 
 const router = express.Router();
 const diagnosticCodePattern =
@@ -258,6 +259,15 @@ router.post('/', manageDiagnosticAccess, async (req, res, next) => {
       status: 'Active',
     });
 
+    // Recalculate vehicle health after creating a diagnostic
+    try {
+      const healthStatus = await computeVehicleStatus(vehicle._id);
+      await Vehicle.findByIdAndUpdate(vehicle._id, { healthStatus });
+    } catch (healthError) {
+      // Health recalculation failure must not fail the diagnostic creation
+      console.error('Vehicle health recalculation failed after diagnostic creation:', healthError.message);
+    }
+
     return res.status(201).json({
       success: true,
       data: { diagnostic: safeDiagnostic({ ...record.toObject(), vehicle }) },
@@ -407,6 +417,15 @@ router.patch('/:id', manageDiagnosticAccess, async (req, res, next) => {
     if (!record) {
       return notFound(res);
     }
+
+    // Recalculate vehicle health after resolving a diagnostic
+    try {
+      const healthStatus = await computeVehicleStatus(record.vehicle);
+      await Vehicle.findByIdAndUpdate(record.vehicle, { healthStatus });
+    } catch (healthError) {
+      console.error('Vehicle health recalculation failed after diagnostic resolution:', healthError.message);
+    }
+
     return res.json({
       success: true,
       data: { diagnostic: safeDiagnostic(record) },

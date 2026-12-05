@@ -7,6 +7,7 @@ process.env.JWT_SECRET = 'fleetcare-maintenance-tests-use-a-32-byte-secret';
 
 const app = require('../app');
 const config = require('../config/env');
+const DiagnosticRecord = require('../models/DiagnosticRecord');
 const MaintenanceRecord = require('../models/MaintenanceRecord');
 const ServiceRequest = require('../models/ServiceRequest');
 const User = require('../models/User');
@@ -19,15 +20,19 @@ const requests = new Map();
 const originals = {
   userFindById: User.findById,
   vehicleFindOne: Vehicle.findOne,
+  vehicleFindByIdAndUpdate: Vehicle.findByIdAndUpdate,
+  diagnosticExists: DiagnosticRecord.exists,
   maintenanceCreate: MaintenanceRecord.create,
   maintenanceFind: MaintenanceRecord.find,
   maintenanceFindOne: MaintenanceRecord.findOne,
   maintenanceFindOneAndUpdate: MaintenanceRecord.findOneAndUpdate,
+  maintenanceExists: MaintenanceRecord.exists,
   requestCreate: ServiceRequest.create,
   requestFind: ServiceRequest.find,
   requestFindOne: ServiceRequest.findOne,
   requestFindOneAndUpdate: ServiceRequest.findOneAndUpdate,
   requestFindOneAndDelete: ServiceRequest.findOneAndDelete,
+  requestExists: ServiceRequest.exists,
 };
 const ownerA = new mongoose.Types.ObjectId();
 const ownerB = new mongoose.Types.ObjectId();
@@ -156,6 +161,17 @@ before(async () => {
   vehicles.set(otherVehicle._id.toString(), otherVehicle);
   Vehicle.findOne = async (filter) =>
     [...vehicles.values()].find((vehicle) => matches(vehicle, filter)) || null;
+  Vehicle.findByIdAndUpdate = async (id, update) => {
+    const vehicleId = id?._id || id;
+    const vehicle = vehicles.get(vehicleId?.toString());
+    if (vehicle) {
+      Object.assign(vehicle, update.$set || update, { updatedAt: new Date() });
+    }
+    return vehicle || null;
+  };
+  DiagnosticRecord.exists = async () => null;
+  MaintenanceRecord.exists = async () => null;
+  ServiceRequest.exists = async () => null;
 
   MaintenanceRecord.create = async (fields) => {
     const record = new MaintenanceRecord({
@@ -228,15 +244,19 @@ beforeEach(() => {
 after(async () => {
   User.findById = originals.userFindById;
   Vehicle.findOne = originals.vehicleFindOne;
+  Vehicle.findByIdAndUpdate = originals.vehicleFindByIdAndUpdate;
+  DiagnosticRecord.exists = originals.diagnosticExists;
   MaintenanceRecord.create = originals.maintenanceCreate;
   MaintenanceRecord.find = originals.maintenanceFind;
   MaintenanceRecord.findOne = originals.maintenanceFindOne;
   MaintenanceRecord.findOneAndUpdate = originals.maintenanceFindOneAndUpdate;
+  MaintenanceRecord.exists = originals.maintenanceExists;
   ServiceRequest.create = originals.requestCreate;
   ServiceRequest.find = originals.requestFind;
   ServiceRequest.findOne = originals.requestFindOne;
   ServiceRequest.findOneAndUpdate = originals.requestFindOneAndUpdate;
   ServiceRequest.findOneAndDelete = originals.requestFindOneAndDelete;
+  ServiceRequest.exists = originals.requestExists;
 
   if (server) {
     await new Promise((resolve, reject) => {

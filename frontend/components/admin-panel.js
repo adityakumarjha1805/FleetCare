@@ -11,9 +11,12 @@ import {
   deleteAdminUser,
   fetchAdminActivity,
   fetchAdminParts,
+  fetchAdminServiceRequests,
   fetchAdminSummary,
   fetchAdminUser,
   fetchAdminUsers,
+  fetchAdminVehicles,
+  fetchAdminWorkOrders,
   updateAdminPart,
   updateAdminUserRole,
   updateAdminUserStatus,
@@ -21,11 +24,45 @@ import {
 
 const sections = [
   ["overview", "Dashboard Overview"],
+  ["vehicles", "Vehicles"],
+  ["serviceRequests", "Service Requests"],
+  ["workOrders", "Work Orders"],
   ["parts", "Parts Inventory"],
   ["stock", "Stock Management"],
   ["users", "User Management"],
   ["activity", "Administrative Activity"],
 ];
+
+const OBJECT_ID_PATTERN = /^[a-f\d]{24}$/i;
+
+function formatHumanIdBadge(value) {
+  if (!value || OBJECT_ID_PATTERN.test(String(value))) {
+    return null;
+  }
+  return String(value);
+}
+
+function sanitizeAuditValue(value) {
+  if (value === null || value === undefined) return value;
+  if (Array.isArray(value)) return value.map(sanitizeAuditValue);
+  if (typeof value !== "object") {
+    return OBJECT_ID_PATTERN.test(String(value)) ? undefined : value;
+  }
+  const cleaned = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (["id", "_id", "owner", "administratorId", "recordId"].includes(key)) continue;
+    const next = sanitizeAuditValue(entry);
+    if (next !== undefined) cleaned[key] = next;
+  }
+  return cleaned;
+}
+
+function formatActivityTitle(item) {
+  if (item.summary) return item.summary;
+  const actor = item.administratorName || item.administratorEmail || "Administrator";
+  const target = formatHumanIdBadge(item.humanReadableId) || item.recordType || "record";
+  return `${actor} performed ${item.action} on ${target}`;
+}
 
 const emptyPart = {
   name: "",
@@ -147,7 +184,7 @@ function StockDialog({ part, onClose, onSave }) {
           <h2 id="admin-stock-dialog-title">Adjust stock</h2>
           <button type="button" className="admin-icon-button" onClick={onClose} aria-label="Close dialog">×</button>
         </div>
-        <p className="admin-feedback"><strong>{part.name}</strong> · SKU {part.sku} · Current stock: {part.stockQuantity}</p>
+        <p className="admin-feedback"><strong>{part.name}</strong>{part.partId ? ` · ${part.partId}` : ""} · SKU {part.sku} · Current stock: {part.stockQuantity}</p>
         {error && <p className="form-error-summary" role="alert">{error}</p>}
         <form className="admin-form-grid" onSubmit={submit}>
           <label>Adjustment
@@ -288,6 +325,9 @@ export default function AdminPanel() {
   const [section, setSection] = useState("overview");
   const { user: currentUser } = useAuthSession();
   const [summary, setSummary] = useState(null);
+  const [vehiclesList, setVehiclesList] = useState([]);
+  const [serviceRequestsList, setServiceRequestsList] = useState([]);
+  const [workOrdersList, setWorkOrdersList] = useState([]);
   const [partsData, setPartsData] = useState({ parts: [], page: 1, pages: 0, total: 0 });
   const [usersData, setUsersData] = useState({ users: [], page: 1, pages: 0, total: 0 });
   const [activityData, setActivityData] = useState({ activities: [], page: 1, pages: 0, total: 0 });
@@ -329,6 +369,60 @@ export default function AdminPanel() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (section !== "vehicles") return undefined;
+    let active = true;
+    fetchAdminVehicles()
+      .then((data) => {
+        if (active) setVehiclesList(data);
+      })
+      .catch((requestError) => {
+        if (active) setError(requestError.message || "Unable to load vehicles.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [section]);
+
+  useEffect(() => {
+    if (section !== "serviceRequests") return undefined;
+    let active = true;
+    fetchAdminServiceRequests()
+      .then((data) => {
+        if (active) setServiceRequestsList(data);
+      })
+      .catch((requestError) => {
+        if (active) setError(requestError.message || "Unable to load service requests.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [section]);
+
+  useEffect(() => {
+    if (section !== "workOrders") return undefined;
+    let active = true;
+    fetchAdminWorkOrders()
+      .then((data) => {
+        if (active) setWorkOrdersList(data);
+      })
+      .catch((requestError) => {
+        if (active) setError(requestError.message || "Unable to load work orders.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [section]);
 
   useEffect(() => {
     if (section !== "parts" && section !== "stock") return undefined;
@@ -546,7 +640,7 @@ export default function AdminPanel() {
                 {summary.recentlyAddedParts?.length ? (
                   <div className="admin-compact-list">
                     {summary.recentlyAddedParts.map((part) => (
-                      <article key={part.id}><strong>{part.name}</strong><span>{part.sku} · {formatDate(part.createdAt)}</span></article>
+                      <article key={part.id}><strong>{part.name}</strong><span>{part.partId ? `${part.partId} · ` : ""}{part.sku} · {formatDate(part.createdAt)}</span></article>
                     ))}
                   </div>
                 ) : <p className="admin-feedback">No inventory records yet.</p>}
@@ -556,7 +650,7 @@ export default function AdminPanel() {
                 {summary.recentlyModifiedParts?.length ? (
                   <div className="admin-compact-list">
                     {summary.recentlyModifiedParts.map((part) => (
-                      <article key={part.id}><strong>{part.name}</strong><span>{part.sku} · {formatDate(part.updatedAt)}</span></article>
+                      <article key={part.id}><strong>{part.name}</strong><span>{part.partId ? `${part.partId} · ` : ""}{part.sku} · {formatDate(part.updatedAt)}</span></article>
                     ))}
                   </div>
                 ) : <p className="admin-feedback">No modified inventory records.</p>}
@@ -565,18 +659,102 @@ export default function AdminPanel() {
                 <h2 id="admin-recent-activity-title">Recent administrative activity</h2>
                 {summary.recentActivity?.length ? (
                   <div className="admin-activity-list">
-                    {summary.recentActivity.map((item) => (
-                      <article key={item.id}>
-                        <strong>{item.action}</strong>
-                        <span>{item.recordType} · {item.recordId} · {formatDate(item.createdAt)}</span>
-                        {item.reason && <small>Reason: {item.reason}</small>}
-                      </article>
-                    ))}
+                    {summary.recentActivity.map((item) => {
+                      const displayId = formatHumanIdBadge(item.humanReadableId);
+                      return (
+                        <article key={item.id}>
+                          <strong>{formatActivityTitle(item)}</strong>
+                          <span>{item.recordType}{displayId ? ` · ${displayId}` : ""} · {item.administratorName || item.administratorEmail || "Administrator"} · {formatDate(item.createdAt)}</span>
+                          {item.reason && <small>Reason: {item.reason}</small>}
+                        </article>
+                      );
+                    })}
                   </div>
                 ) : <p className="admin-feedback">No administrative actions have been recorded.</p>}
               </section>
             </section>
           </>
+        )}
+
+        {section === "vehicles" && (
+          <section className="admin-panel-card" aria-labelledby="admin-vehicles-title">
+            <div className="admin-panel-heading">
+              <div><h2 id="admin-vehicles-title">Fleet vehicles</h2><p>{vehiclesList.length} vehicle records</p></div>
+            </div>
+            {loading ? <div className="admin-skeleton-status" role="status" aria-label="Loading vehicles"><span className="sr-only">Loading vehicles…</span><SkeletonRows count={5} /></div> : vehiclesList.length === 0 ? <p className="admin-feedback">No vehicles recorded yet.</p> : (
+              <div className="admin-table-wrap">
+                <table className="admin-data-table">
+                  <thead><tr><th>Vehicle ID</th><th>Vehicle / Reg.</th><th>Make &amp; model</th><th>Type</th><th>Health</th><th>Owner</th></tr></thead>
+                  <tbody>
+                    {vehiclesList.map((vehicle) => (
+                      <tr key={vehicle.id}>
+                        <td><strong>{vehicle.vehicleId || "Legacy record"}</strong></td>
+                        <td><strong>{vehicle.vehicleName || "—"}</strong><span>{vehicle.registrationNumber || "—"}</span></td>
+                        <td>{vehicle.make || "—"} {vehicle.model || ""}{vehicle.year ? ` (${vehicle.year})` : ""}</td>
+                        <td>{vehicle.vehicleType || "—"}</td>
+                        <td><span className="admin-status-pill">{vehicle.healthStatus || "Healthy"}</span></td>
+                        <td><strong>{vehicle.ownerName || "—"}</strong>{vehicle.ownerEmail && <span>{vehicle.ownerEmail}</span>}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        )}
+
+        {section === "serviceRequests" && (
+          <section className="admin-panel-card" aria-labelledby="admin-requests-title">
+            <div className="admin-panel-heading">
+              <div><h2 id="admin-requests-title">Service requests</h2><p>{serviceRequestsList.length} service request records</p></div>
+            </div>
+            {loading ? <div className="admin-skeleton-status" role="status" aria-label="Loading service requests"><span className="sr-only">Loading service requests…</span><SkeletonRows count={5} /></div> : serviceRequestsList.length === 0 ? <p className="admin-feedback">No service requests recorded yet.</p> : (
+              <div className="admin-table-wrap">
+                <table className="admin-data-table">
+                  <thead><tr><th>Request ID</th><th>Vehicle</th><th>Service type</th><th>Priority</th><th>Status</th><th>Owner</th></tr></thead>
+                  <tbody>
+                    {serviceRequestsList.map((req) => (
+                      <tr key={req.id}>
+                        <td><strong>{req.serviceRequestId || "Legacy record"}</strong></td>
+                        <td><strong>{req.vehicleName || "Vehicle unavailable"}</strong><span>{req.vehicleHumanId ? `${req.vehicleHumanId} · ` : ""}{req.registrationNumber || "—"}</span></td>
+                        <td>{req.serviceType || "—"}</td>
+                        <td>{req.priority || "—"}</td>
+                        <td><span className="admin-status-pill">{req.status || "—"}</span></td>
+                        <td><strong>{req.ownerName || "—"}</strong>{req.ownerEmail && <span>{req.ownerEmail}</span>}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        )}
+
+        {section === "workOrders" && (
+          <section className="admin-panel-card" aria-labelledby="admin-work-orders-title">
+            <div className="admin-panel-heading">
+              <div><h2 id="admin-work-orders-title">Work orders</h2><p>{workOrdersList.length} maintenance work order records</p></div>
+            </div>
+            {loading ? <div className="admin-skeleton-status" role="status" aria-label="Loading work orders"><span className="sr-only">Loading work orders…</span><SkeletonRows count={5} /></div> : workOrdersList.length === 0 ? <p className="admin-feedback">No work orders recorded yet.</p> : (
+              <div className="admin-table-wrap">
+                <table className="admin-data-table">
+                  <thead><tr><th>Work Order ID</th><th>Vehicle</th><th>Type</th><th>Scheduled date</th><th>Status</th><th>Owner</th></tr></thead>
+                  <tbody>
+                    {workOrdersList.map((wo) => (
+                      <tr key={wo.id}>
+                        <td><strong>{wo.workOrderId || "Legacy record"}</strong></td>
+                        <td><strong>{wo.vehicleName || "Vehicle unavailable"}</strong><span>{wo.vehicleHumanId ? `${wo.vehicleHumanId} · ` : ""}{wo.registrationNumber || "—"}</span></td>
+                        <td>{wo.type || "—"}</td>
+                        <td>{formatDate(wo.maintenanceDate)}</td>
+                        <td><span className="admin-status-pill">{wo.status || "—"}</span></td>
+                        <td><strong>{wo.ownerName || "—"}</strong>{wo.ownerEmail && <span>{wo.ownerEmail}</span>}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
         )}
 
         {(section === "parts" || section === "stock") && (
@@ -604,7 +782,7 @@ export default function AdminPanel() {
                   <tbody>
                     {partsData.parts.map((part) => (
                       <tr key={part.id}>
-                        <td><strong>{part.name}</strong><span>{part.sku}</span><small>{part.description}</small></td>
+                        <td><strong>{part.name}</strong><span>{part.partId ? `${part.partId} · ` : ""}{part.sku}</span><small>{part.description}</small></td>
                         <td>{part.category}<span>{part.compatibility?.join(", ") || "No compatibility details"}</span></td>
                         <td><strong>{part.stockQuantity}</strong></td>
                         <td>{part.price === null || part.price === undefined ? "—" : new Intl.NumberFormat("en", { style: "currency", currency: "USD" }).format(part.price)}</td>
@@ -662,7 +840,8 @@ export default function AdminPanel() {
                       {detailsOpen && (
                         <div className="admin-user-details">
                           {userDetails.loading ? <p className="admin-feedback">Loading account details…</p> : <>
-                            <span>Account ID: {user.id}</span>
+                            <span>Email: {user.email}</span>
+                            <span>Role: {user.role}</span>
                             <span>Created: {formatDate(user.createdAt)}</span>
                             <span>Last updated: {formatDate(user.updatedAt)}</span>
                             <span>Linked historical records: {userDetails.relatedRecords}</span>
@@ -683,14 +862,17 @@ export default function AdminPanel() {
             <div className="admin-panel-heading"><div><h2 id="admin-activity-title">Administrative activity</h2><p>Append-only history of administrator changes.</p></div></div>
             {loading ? <div className="admin-skeleton-status" role="status" aria-label="Loading activity"><span className="sr-only">Loading activity…</span><SkeletonRows count={5} /></div> : activityData.activities.length === 0 ? <p className="admin-feedback">No administrative actions have been recorded.</p> : (
               <div className="admin-activity-list">
-                {activityData.activities.map((item) => (
-                  <article key={item.id}>
-                    <div><strong>{item.action}</strong><span>{item.recordType} · {item.recordId}</span></div>
-                    <small>Administrator {item.administratorId} · {formatDate(item.createdAt)}</small>
-                    {item.reason && <p>Reason: {item.reason}</p>}
-                    <details><summary>Change details</summary><pre>{JSON.stringify({ previous: item.previousValue, next: item.newValue }, null, 2)}</pre></details>
-                  </article>
-                ))}
+                {activityData.activities.map((item) => {
+                  const displayId = formatHumanIdBadge(item.humanReadableId);
+                  return (
+                    <article key={item.id}>
+                      <div><strong>{formatActivityTitle(item)}</strong><span>{item.recordType}{displayId ? ` · ${displayId}` : ""}</span></div>
+                      <small>By {item.administratorName || item.administratorEmail || "Administrator"} · {formatDate(item.createdAt)}</small>
+                      {item.reason && <p>Reason: {item.reason}</p>}
+                      <details><summary>Change details</summary><pre>{JSON.stringify({ previous: sanitizeAuditValue(item.previousValue), next: sanitizeAuditValue(item.newValue) }, null, 2)}</pre></details>
+                    </article>
+                  );
+                })}
               </div>
             )}
             <Pagination page={activityData.page || 1} pages={activityData.pages || 0} onChange={(page) => { setLoading(true); setActivityData((current) => ({ ...current, page })); }} />

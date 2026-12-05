@@ -41,19 +41,53 @@ async function runAdminTransaction(operation) {
   }
 }
 
+function withOptionalSession(query, session) {
+  if (!query || !session || typeof query.session !== 'function') {
+    return query;
+  }
+  return query.session(session);
+}
+
+function withOptionalSelect(query, fields) {
+  if (!query || typeof query.select !== 'function') {
+    return query;
+  }
+  return query.select(fields);
+}
+
+function isObjectIdLike(value) {
+  return typeof value === 'string' && /^[a-f\d]{24}$/i.test(value);
+}
+
+const PART_DIFF_FIELDS = ['name', 'sku', 'category', 'price', 'status', 'description'];
+
+function summarizePartChanges(previousValue, newValue) {
+  if (!previousValue || !newValue || typeof previousValue !== 'object' || typeof newValue !== 'object') {
+    return '';
+  }
+  const changes = [];
+  for (const field of PART_DIFF_FIELDS) {
+    if (previousValue[field] !== undefined && newValue[field] !== undefined && previousValue[field] !== newValue[field]) {
+      changes.push(`${field}: ${previousValue[field]} → ${newValue[field]}`);
+    }
+  }
+  return changes.length ? ` (${changes.join(', ')})` : '';
+}
+
 /**
  * Build a human-readable summary for an admin audit action.
- * Includes actor display name, action, affected record name, human-readable ID,
- * previous value, new value, and timestamp context.
  *
  * @param {Object} params
  * @param {string} params.administratorId - Admin user ObjectId.
  * @param {string} params.action - Action identifier (e.g. 'part.stock_adjusted').
- * @param {string} params.recordType - 'Part' | 'User' | etc.
+ * @param {string} params.recordType - 'Part' | 'User' | 'Vehicle' | etc.
  * @param {ObjectId} params.recordId - The record's MongoDB ObjectId.
+ * @param {string} [params.recordName] - Pre-resolved human-friendly name of the target record.
+ * @param {string} [params.humanReadableId] - Pre-resolved human-readable ID.
  * @param {any} params.previousValue - Previous value(s).
  * @param {any} params.newValue - New value(s).
  * @param {string} [params.reason] - Optional reason.
+ * @param {import('mongoose').ClientSession} [params.session] - Optional MongoDB session.
  * @returns {Promise<string>} Human-readable summary string.
  */
 async function buildAuditSummary({
@@ -61,69 +95,97 @@ async function buildAuditSummary({
   action,
   recordType,
   recordId,
+  recordName: explicitRecordName,
+  humanReadableId: explicitHumanId,
   previousValue,
   newValue,
   reason,
+  session,
 }) {
   let actorName = 'Administrator';
   try {
-    const admin = await User.findById(administratorId).select('name').lean();
-    if (admin) actorName = admin.name;
+    const admin = await withOptionalSelect(
+      withOptionalSession(User.findById(administratorId), session),
+      'name',
+    );
+    if (admin?.name) actorName = admin.name;
   } catch {
     // Ignore lookup errors; fall back to generic label.
   }
 
-  let recordName = recordType;
-  let humanId = recordId.toString();
+  let recordName = explicitRecordName || '';
+  let humanId = explicitHumanId && !isObjectIdLike(explicitHumanId) ? explicitHumanId : '';
 
-  try {
-    if (recordType === 'Part') {
-      const part = await Part.findById(recordId).select('name partId partNumber').lean();
-      if (part) {
-        recordName = part.name;
-        humanId = part.partId || part.partNumber || recordId.toString();
+  if (!recordName || !humanId) {
+    try {
+      if (recordType === 'Part') {
+        const part = await withOptionalSelect(
+          withOptionalSession(Part.findById(recordId), session),
+          'name partId partNumber',
+        );
+        if (part) {
+          recordName = recordName || part.name;
+          humanId = humanId || part.partId || part.partNumber || '';
+        }
+      } else if (recordType === 'User') {
+        const user = await withOptionalSelect(
+          withOptionalSession(User.findById(recordId), session),
+          'name email',
+        );
+        if (user) {
+          recordName = recordName || user.name;
+          humanId = humanId || user.email || '';
+        }
+      } else if (recordType === 'Vehicle') {
+        const vehicle = await withOptionalSelect(
+          withOptionalSession(Vehicle.findById(recordId), session),
+          'vehicleName vehicleId registrationNumber',
+        );
+        if (vehicle) {
+          recordName = recordName || vehicle.vehicleName;
+          humanId = humanId || vehicle.vehicleId || vehicle.registrationNumber || '';
+        }
       }
-    } else if (recordType === 'User') {
-      const user = await User.findById(recordId).select('name email').lean();
-      if (user) {
-        recordName = user.name;
-        humanId = user.email;
-      }
-    } else if (recordType === 'Vehicle') {
-      const vehicle = await Vehicle.findById(recordId).select('vehicleName vehicleId registrationNumber').lean();
-      if (vehicle) {
-        recordName = vehicle.vehicleName;
-        humanId = vehicle.vehicleId || vehicle.registrationNumber || recordId.toString();
-      }
+    } catch {
+      // Ignore lookup errors; fall back to safe labels below.
     }
-  } catch {
-    // Ignore lookup errors; fall back to raw identifiers.
   }
 
-  const timestamp = new Date().toLocaleString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-
-  let summary = `${actorName} ${formatAction(action)} ${recordName} (${humanId})`;
-
-  if (previousValue !== null && previousValue !== undefined && newValue !== null && newValue !== undefined) {
-    const prevStr = formatValue(previousValue);
-    const newStr = formatValue(newValue);
-    summary += `: ${prevStr} → ${newStr}`;
-  } else if (newValue !== null && newValue !== undefined) {
-    summary += `: ${formatValue(newValue)}`;
+  if (!recordName) {
+    recordName = newValue?.name || previousValue?.name || humanId || recordType;
   }
 
-  if (reason) {
-    summary += ` (Reason: ${reason})`;
+  switch (action) {
+    case 'part.created':
+      return `${actorName} added ${recordName} to inventory`;
+    case 'part.updated':
+      return `${actorName} updated ${recordName}${summarizePartChanges(previousValue, newValue)}`;
+    case 'part.deleted':
+      return `${actorName} archived ${recordName} from active inventory`;
+    case 'part.stock_adjusted': {
+      const prevQty = previousValue?.stockQuantity;
+      const nextQty = newValue?.stockQuantity;
+      if (prevQty !== undefined && nextQty !== undefined) {
+        return `${actorName} updated ${recordName} stock: ${prevQty} → ${nextQty} units`;
+      }
+      return `${actorName} updated ${recordName} stock`;
+    }
+    case 'user.role_changed':
+      return `${actorName} changed ${recordName}'s role: ${previousValue?.role ?? '—'} → ${newValue?.role ?? '—'}`;
+    case 'user.suspended':
+      return `${actorName} suspended ${recordName}'s account`;
+    case 'user.activated':
+      return `${actorName} activated ${recordName}'s account`;
+    case 'user.deleted': {
+      const verb = newValue?.mode === 'permanent' ? 'permanently deleted' : 'archived';
+      return `${actorName} ${verb} ${recordName}'s account`;
+    }
+    default: {
+      let summary = `${actorName} ${formatAction(action)} ${recordName}`;
+      if (reason) summary += ` (${reason})`;
+      return summary;
+    }
   }
-
-  summary += ` · ${timestamp}`;
-  return summary;
 }
 
 function formatAction(action) {
@@ -131,7 +193,7 @@ function formatAction(action) {
     'part.created': 'created',
     'part.updated': 'updated',
     'part.deleted': 'archived',
-    'part.stock_adjusted': 'adjusted stock on',
+    'part.stock_adjusted': 'updated stock on',
     'user.role_changed': 'changed the role of',
     'user.suspended': 'suspended',
     'user.activated': 'activated',
@@ -140,27 +202,21 @@ function formatAction(action) {
   return actionLabels[action] || action;
 }
 
-function formatValue(value) {
-  if (value === null || value === undefined) return '—';
-  if (typeof value === 'object') {
-    const entries = Object.entries(value);
-    if (entries.length === 0) return '—';
-    return entries.map(([k, v]) => `${k}: ${v}`).join(', ');
-  }
-  return String(value);
-}
-
 async function recordAdminAction(session, values) {
+  const { recordName, ...auditValues } = values;
   let summary = '';
   try {
     summary = await buildAuditSummary({
-      administratorId: values.administrator,
-      action: values.action,
-      recordType: values.recordType,
-      recordId: values.recordId,
-      previousValue: values.previousValue,
-      newValue: values.newValue,
-      reason: values.reason,
+      administratorId: auditValues.administrator,
+      action: auditValues.action,
+      recordType: auditValues.recordType,
+      recordId: auditValues.recordId,
+      recordName,
+      humanReadableId: auditValues.humanReadableId,
+      previousValue: auditValues.previousValue,
+      newValue: auditValues.newValue,
+      reason: auditValues.reason,
+      session,
     });
   } catch {
     // Summary generation failure must not block audit recording.
@@ -168,7 +224,7 @@ async function recordAdminAction(session, values) {
   }
 
   const [record] = await AdminAuditLog.create([
-    { ...values, summary },
+    { ...auditValues, summary },
   ], { session });
   return record;
 }

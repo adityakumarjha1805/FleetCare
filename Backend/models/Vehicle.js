@@ -6,7 +6,7 @@ const vehicleSchema = new mongoose.Schema(
       type: String,
       trim: true,
       uppercase: true,
-      match: /^VH-\d{3}$/,
+      match: /^VH-\d{3,}$/,
     },
     vehicleName: {
       type: String,

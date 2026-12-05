@@ -14,6 +14,7 @@ const {
   platformRecipients,
 } = require('../services/notifications');
 const { computeVehicleStatus } = require('../utils/vehicleHealth');
+const { generateHumanId } = require('../utils/humanId');
 
 const router = express.Router();
 const serviceTypes = [
@@ -122,8 +123,10 @@ function safeRequest(record) {
 
   return {
     id,
+    serviceRequestId: record.serviceRequestId || null,
     requestId: `SR-${requestedDate.slice(0, 4)}-${id.toUpperCase()}`,
     vehicleId: vehicleId ? vehicleId.toString() : null,
+    vehicleHumanId: vehicle?.vehicleId || null,
     vehicleName: vehicle?.vehicleName || 'Vehicle unavailable',
     registrationNumber: vehicle?.registrationNumber || '—',
     serviceType: record.serviceType,
@@ -162,8 +165,21 @@ router.post('/', createRequestAccess, async (req, res, next) => {
       return sendError(res, 404, 'VEHICLE_NOT_FOUND', 'Vehicle not found');
     }
 
+    let serviceRequestId;
+    try {
+      serviceRequestId = await generateHumanId('serviceRequest');
+    } catch (idError) {
+      return sendError(
+        res,
+        500,
+        'HUMAN_ID_GENERATION_FAILED',
+        'Unable to generate service request identifier',
+      );
+    }
+
     const record = await ServiceRequest.create({
       ...values,
+      serviceRequestId,
       vehicle: vehicle._id,
       owner: req.user.id,
       organization: organizationValue(req),
@@ -209,7 +225,7 @@ router.get('/', readRequestAccess, async (req, res, next) => {
 
   try {
     const requests = await ServiceRequest.find(filter)
-      .populate('vehicle', 'vehicleName registrationNumber')
+      .populate('vehicle', 'vehicleName registrationNumber vehicleId')
       .sort({ requestedDate: -1 })
       .lean();
     return res.json({

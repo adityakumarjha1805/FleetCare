@@ -134,7 +134,7 @@ function PartsCatalog({ parts, query, category, onQueryChange, onCategoryChange 
                     {badge.label}
                   </span>
                 </div>
-                <p className="part-number">SKU <span>{part.partNumber}</span></p>
+                <p className="part-number">{part.partId ? <><span>{part.partId}</span> · </> : null}SKU <span>{part.partNumber}</span></p>
                 <p className="part-description">{part.description || "No description provided."}</p>
                 {part.compatibility?.length > 0 && (
                   <p className="part-detail">

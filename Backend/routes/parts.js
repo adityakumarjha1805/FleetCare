@@ -38,6 +38,7 @@ function isRecord(value) {
 function safePart(part) {
   return {
     id: part._id.toString(),
+    partId: part.partId || null,
     name: part.name,
     partNumber: part.partNumber,
     category: part.category,

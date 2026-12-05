@@ -343,6 +343,7 @@ function MaintenanceDialog({
                 <p className="eyebrow">MAINTENANCE RECORD</p>
                 <h2 id="maintenance-details-title">{selectedRecord.type}</h2>
                 <p className="dialog-description">
+                  {selectedRecord.workOrderId ? `${selectedRecord.workOrderId} · ` : ""}
                   {selectedRecord.vehicleName || selectedVehicle?.vehicleName} ·{" "}
                   {selectedRecord.registrationNumber ||
                     selectedVehicle?.registrationNumber}
@@ -363,6 +364,12 @@ function MaintenanceDialog({
             </div>
 
             <dl className="vehicle-details-grid">
+              {selectedRecord.workOrderId && (
+                <div>
+                  <dt>Work order ID</dt>
+                  <dd>{selectedRecord.workOrderId}</dd>
+                </div>
+              )}
               <div>
                 <dt>Description</dt>
                 <dd>{selectedRecord.description}</dd>
@@ -938,6 +945,7 @@ export default function MaintenanceManagement() {
                   </caption>
                   <thead>
                     <tr>
+                      <th scope="col">Work order</th>
                       <th scope="col">Vehicle</th>
                       <th scope="col">Maintenance type</th>
                       <th scope="col">Description</th>
@@ -950,6 +958,11 @@ export default function MaintenanceManagement() {
                   <tbody>
                     {visibleRecords.map((record) => (
                       <tr key={record.id}>
+                        <td>
+                          <span className="service-request-id">
+                            {record.workOrderId || "—"}
+                          </span>
+                        </td>
                         <td>
                           <span className="maintenance-vehicle-name">
                             {record.vehicleName}
@@ -1006,7 +1019,7 @@ export default function MaintenanceManagement() {
                       <div className="maintenance-mobile-heading">
                         <div>
                           <h3 id={`maintenance-${record.id}`}>
-                            {record.vehicleName}
+                            {record.workOrderId ? `${record.workOrderId} · ` : ""}{record.vehicleName}
                           </h3>
                           <span className="diagnostic-registration">
                             {record.registrationNumber}

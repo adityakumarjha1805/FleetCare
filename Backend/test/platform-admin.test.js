@@ -18,6 +18,7 @@ const ServiceRequest = require('../models/ServiceRequest');
 const PartsRequest = require('../models/PartsRequest');
 const Notification = require('../models/Notification');
 const Organization = require('../models/Organization');
+const Counter = require('../models/Counter');
 
 const admins = [
   { _id: new mongoose.Types.ObjectId(), name: 'Admin One', email: 'admin1@example.test', role: 'admin', accountStatus: 'active', createdAt: new Date() },
@@ -26,6 +27,7 @@ const admins = [
 ];
 const users = new Map(admins.map((user) => [user._id.toString(), user]));
 const parts = new Map();
+const counters = new Map();
 const auditRecords = [];
 const relatedRecords = new Map();
 const originals = {};
@@ -98,6 +100,9 @@ function query(value) {
     },
     limit(count) {
       if (Array.isArray(state.value)) state.value = state.value.slice(0, count);
+      return this;
+    },
+    lean() {
       return this;
     },
     then(resolve, reject) {
@@ -193,6 +198,7 @@ before(async () => {
   originals.auditFind = AdminAuditLog.find;
   originals.auditCountDocuments = AdminAuditLog.countDocuments;
   originals.adminStateUpdateOne = AdminState.updateOne;
+  originals.counterFindOneAndUpdate = Counter.findOneAndUpdate;
   originals.startSession = mongoose.startSession;
 
   const regularUser = makeUser('Regular User');
@@ -244,6 +250,17 @@ before(async () => {
   AdminAuditLog.find = (filter = {}) => query(auditRecords.filter((record) => matches(record, filter)));
   AdminAuditLog.countDocuments = (filter = {}) => query(auditRecords.filter((record) => matches(record, filter)).length);
   AdminState.updateOne = async () => ({ matchedCount: 1, modifiedCount: 1 });
+  Counter.findOneAndUpdate = async (filter, update, options = {}) => {
+    const counterId = filter._id;
+    let counter = counters.get(counterId);
+    if (!counter && options.upsert) {
+      counter = { _id: counterId, seq: 0 };
+      counters.set(counterId, counter);
+    }
+    if (!counter) return null;
+    counter.seq += update.$inc?.seq || 0;
+    return { ...counter };
+  };
   mongoose.startSession = async () => ({
     withTransaction: async (operation) => operation(),
     endSession: async () => {},
@@ -276,6 +293,7 @@ after(async () => {
   AdminAuditLog.find = originals.auditFind;
   AdminAuditLog.countDocuments = originals.auditCountDocuments;
   AdminState.updateOne = originals.adminStateUpdateOne;
+  Counter.findOneAndUpdate = originals.counterFindOneAndUpdate;
   mongoose.startSession = originals.startSession;
   for (const [Model, method] of [
     [Vehicle, 'countDocuments'],

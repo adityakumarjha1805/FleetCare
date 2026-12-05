@@ -13,6 +13,7 @@ const {
   createWorkflowNotifications,
   platformRecipients,
 } = require('../services/notifications');
+const { computeVehicleStatus } = require('../utils/vehicleHealth');
 
 const router = express.Router();
 const maintenanceTypes = [
@@ -184,6 +185,15 @@ router.post('/', maintenanceAccess, async (req, res, next) => {
       owner: req.user.id,
       organization: organizationValue(req),
     });
+
+    // Recalculate vehicle health after creating maintenance
+    try {
+      const healthStatus = await computeVehicleStatus(vehicle._id);
+      await Vehicle.findByIdAndUpdate(vehicle._id, { healthStatus });
+    } catch (healthError) {
+      console.error('Vehicle health recalculation failed after maintenance creation:', healthError.message);
+    }
+
     return res.status(201).json({
       success: true,
       data: { maintenance: safeMaintenance({ ...record.toObject(), vehicle }) },
@@ -262,6 +272,15 @@ router.patch('/:id', maintenanceAccess, async (req, res, next) => {
       { new: true, runValidators: true },
     ).populate('vehicle', 'vehicleName registrationNumber');
     if (!record) return notFound(res);
+
+    // Recalculate vehicle health after completing maintenance
+    try {
+      const healthStatus = await computeVehicleStatus(record.vehicle);
+      await Vehicle.findByIdAndUpdate(record.vehicle, { healthStatus });
+    } catch (healthError) {
+      console.error('Vehicle health recalculation failed after maintenance completion:', healthError.message);
+    }
+
     const recipients = await platformRecipients(['admin'], req.user.id);
     await createWorkflowNotifications({
       recipientIds: recipients,

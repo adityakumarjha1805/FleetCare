@@ -8,6 +8,8 @@ const {
   organizationValue,
   withOrganizationFilter,
 } = require('../utils/organizationAccess');
+const { generateHumanId } = require('../utils/humanId');
+const { computeVehicleStatus } = require('../utils/vehicleHealth');
 
 const router = express.Router();
 const editableFields = [
@@ -161,6 +163,7 @@ function safeVehicle(vehicle) {
 
   return {
     id: source._id.toString(),
+    vehicleId: source.vehicleId || null,
     vehicleName: source.vehicleName,
     registrationNumber: source.registrationNumber,
     make: source.make,
@@ -203,11 +206,39 @@ router.post('/', writeVehicleAccess, async (req, res, next) => {
   }
 
   try {
+    let humanId;
+    try {
+      humanId = await generateHumanId('vehicle');
+    } catch (idError) {
+      return sendError(
+        res,
+        500,
+        'HUMAN_ID_GENERATION_FAILED',
+        'Unable to generate vehicle identifier',
+      );
+    }
+
     const vehicle = await Vehicle.create({
       ...values,
+      vehicleId: humanId,
       owner: req.user.id,
       organization: organizationValue(req),
     });
+
+    // Calculate initial vehicle health, but preserve user-provided healthStatus
+    const userProvidedHealthStatus = req.body.healthStatus;
+    if (!userProvidedHealthStatus) {
+      // Calculate initial vehicle health only if not explicitly provided
+      try {
+        const healthStatus = await computeVehicleStatus(vehicle._id);
+        if (healthStatus !== vehicle.healthStatus) {
+          await Vehicle.findByIdAndUpdate(vehicle._id, { healthStatus });
+        }
+      } catch (healthError) {
+        console.error('Initial vehicle health calculation failed:', healthError.message);
+      }
+    }
+
     return res.status(201).json({
       success: true,
       data: { vehicle: safeVehicle(vehicle) },

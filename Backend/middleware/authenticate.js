@@ -106,19 +106,13 @@ async function authenticate(req, res, next) {
   const userId = payload.sub;
   const now = Date.now();
 
-  // Serve cached user if still fresh (avoids MongoDB hit on every API call).
-  const cached = userCache.get(userId);
-  if (cached && cached.expiresAt > now) {
-    req.user = cached.user;
-    return next();
-  }
-
   try {
     const user = await User.findById(userId);
     if (!user || ['suspended', 'deleted'].includes(user.accountStatus)) {
       return unauthorized(res, 'Invalid or expired authentication token');
     }
 
+    // Cache the validated user (overwriting any stale cache entry).
     req.user = buildReqUser(user);
     userCache.set(userId, { user: req.user, expiresAt: now + USER_CACHE_TTL_MS });
     next();

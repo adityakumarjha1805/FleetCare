@@ -5156,40 +5156,6 @@ textarea:focus-visible,
   line-height: 1.6;
 }
 
-.ai-agent-prototype-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 11px;
-  padding: 13px 15px;
-  border: 1px solid #e3eaf9;
-  border-radius: 10px;
-  background: #f5f7fd;
-  color: #55647e;
-}
-
-.ai-agent-prototype-note p {
-  margin: 0;
-  font-size: 11px;
-  line-height: 1.6;
-}
-
-.ai-agent-prototype-note strong {
-  color: #354158;
-}
-
-.ai-agent-note-icon {
-  display: grid;
-  flex: 0 0 20px;
-  width: 20px;
-  height: 20px;
-  place-items: center;
-  border-radius: 50%;
-  background: #e4eafb;
-  color: #4569d4;
-  font-size: 12px;
-  font-weight: 700;
-}
-
 .ai-agent-workspace,
 .ai-agent-results {
   min-width: 0;

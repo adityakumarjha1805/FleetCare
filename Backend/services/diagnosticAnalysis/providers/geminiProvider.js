@@ -1,161 +1,27 @@
 const { GoogleGenAI } = require('@google/genai');
-
-const analysisSchema = {
-  type: 'object',
-  properties: {
-    summary: { type: 'string' },
-    possibleCauses: { type: 'array', items: { type: 'string' } },
-    severity: { type: 'string', enum: ['Critical', 'High', 'Medium', 'Low'] },
-    recommendedInspectionSteps: { type: 'array', items: { type: 'string' } },
-    suggestedMaintenanceActions: { type: 'array', items: { type: 'string' } },
-    confidenceLevel: { type: 'string', enum: ['Low', 'Medium', 'High'] },
-    safetyWarnings: { type: 'array', items: { type: 'string' } },
-    limitationsAndDisclaimer: { type: 'string' },
-  },
-  required: [
-    'summary',
-    'possibleCauses',
-    'severity',
-    'recommendedInspectionSteps',
-    'suggestedMaintenanceActions',
-    'confidenceLevel',
-    'safetyWarnings',
-    'limitationsAndDisclaimer',
-  ],
-};
-
-const maxItems = 8;
-const maxTextLength = 1000;
-
-class DiagnosticProviderError extends Error {
-  constructor(message, statusCode = 503, code = 'AI_PROVIDER_ERROR') {
-    super(message);
-    this.name = 'DiagnosticProviderError';
-    this.statusCode = statusCode;
-    this.code = code;
-  }
-}
-
-function parseProviderMessage(error) {
-  if (typeof error?.message !== 'string') return {};
-  try {
-    const parsed = JSON.parse(error.message);
-    return parsed && typeof parsed.error === 'object' ? parsed.error : {};
-  } catch {
-    return {};
-  }
-}
-
-function safeProviderMessage(error, apiKey) {
-  const providerError = parseProviderMessage(error);
-  const message = providerError.message || error?.message || 'Unknown provider error';
-  return String(message)
-    .replace(apiKey, '[REDACTED]')
-    .replace(/Bearer\s+\S+/gi, 'Bearer [REDACTED]')
-    .replace(/https?:\/\/\S+/gi, '[URL_REDACTED]')
-    .slice(0, 500);
-}
-
-function getProviderErrorDetails(error, apiKey) {
-  const providerError = parseProviderMessage(error);
-  const status = Number(error?.status || error?.statusCode || providerError.code);
-  return {
-    errorName: error?.name || 'Error',
-    httpStatus: Number.isInteger(status) ? status : null,
-    geminiErrorCode:
-      providerError.status || providerError.code || error?.code || null,
-    safeMessage: safeProviderMessage(error, apiKey),
-  };
-}
+const {
+  DiagnosticProviderError,
+  analysisSchema,
+  buildDiagnosticPrompt,
+  getProviderErrorDetails,
+  normalizeAnalysis,
+  parseProviderMessage,
+  stripJsonCodeFence,
+} = require('../shared');
 
 function logProviderError(logger, error, { apiKey, model, requestId }) {
+  const details = getProviderErrorDetails(error, apiKey);
   logger.error(
     JSON.stringify({
       event: 'gemini_diagnostic_provider_error',
-      ...getProviderErrorDetails(error, apiKey),
+      errorName: details.errorName,
+      httpStatus: details.httpStatus,
+      geminiErrorCode: details.providerErrorCode,
+      safeMessage: details.safeMessage,
       model,
       requestId,
     }),
   );
-}
-
-function cleanText(value, field) {
-  if (typeof value !== 'string' || !value.trim()) {
-    throw new DiagnosticProviderError(
-      `Gemini returned an invalid ${field}`,
-      502,
-      'AI_INVALID_RESPONSE',
-    );
-  }
-  return value.trim().slice(0, maxTextLength);
-}
-
-function cleanList(value, field) {
-  if (!Array.isArray(value)) {
-    throw new DiagnosticProviderError(
-      `Gemini returned an invalid ${field}`,
-      502,
-      'AI_INVALID_RESPONSE',
-    );
-  }
-  return value
-    .slice(0, maxItems)
-    .map((item) => cleanText(item, field))
-    .filter(Boolean);
-}
-
-function normalizeAnalysis(value, diagnostic) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    throw new DiagnosticProviderError(
-      'Gemini returned an invalid analysis object',
-      502,
-      'AI_INVALID_RESPONSE',
-    );
-  }
-  const severity = ['Critical', 'High', 'Medium', 'Low'].includes(value.severity)
-    ? value.severity
-    : diagnostic.severity;
-  const confidenceLevel = ['Low', 'Medium', 'High'].includes(
-    value.confidenceLevel,
-  )
-    ? value.confidenceLevel
-    : 'Low';
-  const summary = cleanText(value.summary, 'summary');
-  const possibleCauses = cleanList(value.possibleCauses, 'possible causes');
-  const recommendedInspectionSteps = cleanList(
-    value.recommendedInspectionSteps,
-    'inspection steps',
-  );
-  const suggestedMaintenanceActions = cleanList(
-    value.suggestedMaintenanceActions,
-    'maintenance actions',
-  );
-  const safetyWarnings = cleanList(value.safetyWarnings, 'safety warnings');
-  const limitationsAndDisclaimer = cleanText(
-    value.limitationsAndDisclaimer,
-    'limitations and disclaimer',
-  );
-
-  return {
-    provider: 'gemini',
-    supported: true,
-    title: 'Gemini advisory analysis',
-    explanation: summary,
-    summary,
-    possibleCauses,
-    severity,
-    recommendedInspectionSteps,
-    recommendedChecks: recommendedInspectionSteps,
-    suggestedMaintenanceActions,
-    confidenceLevel,
-    safetyWarnings,
-    limitationsAndDisclaimer,
-    recordedSeverity: diagnostic.severity,
-    severityAssessment: `Gemini assessed this advisory as ${severity}; a qualified mechanic must confirm it.`,
-    uncertainty: limitationsAndDisclaimer,
-    mechanicReviewRequired: true,
-    humanApprovalRequired: true,
-  };
 }
 
 function parseResponseText(response) {
@@ -167,17 +33,19 @@ function parseResponseText(response) {
         : response?.candidates?.[0]?.content?.parts
             ?.map((part) => part.text || '')
             .join('');
-  if (typeof text !== 'string' || !text.trim()) {
-    throw new DiagnosticProviderError(
-      'Gemini returned an empty response',
-      502,
-      'AI_EMPTY_RESPONSE',
-    );
-  }
-  return text.replace(/^```(?:json)?\s*|\s*```$/gi, '').trim();
+  return stripJsonCodeFence(text, 'Gemini');
+}
+
+function isAbortError(error) {
+  return (
+    error?.name === 'AbortError' ||
+    error?.code === 'ABORT_ERR' ||
+    error?.code === 'AI_PROVIDER_TIMEOUT'
+  );
 }
 
 function isRetryable(error) {
+  if (isAbortError(error)) return false;
   const providerError = parseProviderMessage(error);
   const status = Number(
     error?.status || error?.statusCode || providerError.code,
@@ -190,24 +58,56 @@ function isRetryable(error) {
   );
 }
 
-function withTimeout(promise, timeoutMs) {
+function runWithAbortableTimeout(run, timeoutMs, externalSignal) {
+  const controller = new AbortController();
   let timeout;
-  return Promise.race([
-    promise,
-    new Promise((_, reject) => {
-      timeout = setTimeout(
-        () =>
-          reject(
-            new DiagnosticProviderError(
-              'Gemini request timed out',
-              504,
-              'AI_PROVIDER_TIMEOUT',
-            ),
-          ),
-        timeoutMs,
+  let abortedByTimeout = false;
+
+  const onExternalAbort = () => {
+    controller.abort(externalSignal?.reason);
+  };
+
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      return Promise.reject(
+        new DiagnosticProviderError(
+          'Gemini request was aborted',
+          504,
+          'AI_PROVIDER_TIMEOUT',
+        ),
       );
-    }),
-  ]).finally(() => clearTimeout(timeout));
+    }
+    externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+
+  const execution = Promise.resolve().then(() => run(controller.signal));
+  const timeoutPromise = new Promise((_, reject) => {
+    timeout = setTimeout(() => {
+      abortedByTimeout = true;
+      controller.abort(new Error('Gemini request timed out'));
+      reject(
+        new DiagnosticProviderError(
+          'Gemini request timed out',
+          504,
+          'AI_PROVIDER_TIMEOUT',
+        ),
+      );
+    }, timeoutMs);
+    timeout.unref?.();
+  });
+
+  // Prevent unhandled rejection if the underlying SDK rejects after timeout.
+  execution.catch(() => {});
+
+  return Promise.race([execution, timeoutPromise]).finally(() => {
+    clearTimeout(timeout);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
+    if (abortedByTimeout && !controller.signal.aborted) {
+      controller.abort();
+    }
+  });
 }
 
 function createGeminiProvider({
@@ -224,34 +124,52 @@ function createGeminiProvider({
   const client = clientFactory(apiKey);
 
   return {
-    async analyze(diagnostic, { requestId = 'unknown' } = {}) {
-      const prompt = [
-        'You are an automotive diagnostic assistant. Produce advisory information only.',
-        'Never claim a confirmed mechanical diagnosis. Do not recommend external actions, purchases, or record changes.',
-        'Use only the supplied diagnostic and vehicle information. Return JSON matching the requested schema.',
-        'Diagnostic:',
-        JSON.stringify(diagnostic),
-      ].join('\n');
-
+    providerName: 'gemini',
+    model,
+    async analyze(diagnostic, { requestId = 'unknown', signal } = {}) {
+      const prompt = buildDiagnosticPrompt(diagnostic);
+      const startedAt = Date.now();
       let response;
+
       for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+        const remainingMs = timeoutMs - (Date.now() - startedAt);
+        if (remainingMs <= 0 || signal?.aborted) {
+          const timeoutError = new DiagnosticProviderError(
+            'Gemini request timed out',
+            504,
+            'AI_PROVIDER_TIMEOUT',
+          );
+          logProviderError(logger, timeoutError, { apiKey, model, requestId });
+          throw timeoutError;
+        }
+
         try {
-          response = await withTimeout(
-            client.models.generateContent({
-              model,
-              contents: prompt,
-              config: {
-                responseMimeType: 'application/json',
-                responseSchema: analysisSchema,
-              },
-            }),
-            timeoutMs,
+          response = await runWithAbortableTimeout(
+            (abortSignal) =>
+              client.models.generateContent({
+                model,
+                contents: prompt,
+                config: {
+                  responseMimeType: 'application/json',
+                  responseSchema: analysisSchema,
+                  abortSignal,
+                },
+              }),
+            remainingMs,
+            signal,
           );
           break;
         } catch (error) {
           if (attempt >= maxRetries || !isRetryable(error)) {
             logProviderError(logger, error, { apiKey, model, requestId });
             if (error instanceof DiagnosticProviderError) throw error;
+            if (isAbortError(error)) {
+              throw new DiagnosticProviderError(
+                'Gemini request timed out',
+                504,
+                'AI_PROVIDER_TIMEOUT',
+              );
+            }
             const providerError = parseProviderMessage(error);
             const status = Number(
               error?.status || error?.statusCode || providerError.code,
@@ -280,7 +198,11 @@ function createGeminiProvider({
         );
       }
       try {
-        return normalizeAnalysis(parsed, diagnostic);
+        return normalizeAnalysis(parsed, diagnostic, {
+          provider: 'gemini',
+          model,
+          providerLabel: 'Gemini',
+        });
       } catch (error) {
         logProviderError(logger, error, { apiKey, model, requestId });
         throw error;

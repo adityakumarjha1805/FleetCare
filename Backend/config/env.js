@@ -106,6 +106,16 @@ function optionalBoolean(name, defaultValue) {
   return value.trim().toLowerCase() === 'true';
 }
 
+function optionalPositiveInteger(name, defaultValue) {
+  const value = process.env[name];
+  if (value === undefined || value.trim() === '') return defaultValue;
+  const parsed = Number(value.trim());
+  if (!Number.isInteger(parsed) || parsed < 1) {
+    throw new Error(`${name} must be a positive integer`);
+  }
+  return parsed;
+}
+
 const geminiApiKey = process.env.GEMINI_API_KEY?.trim() || null;
 const geminiEnabled = optionalBoolean('GEMINI_ENABLED', true);
 const diagnosticAiProvider = (process.env.DIAGNOSTIC_AI_PROVIDER || '').trim().toLowerCase() ||
@@ -125,6 +135,10 @@ const geminiModel =
   configuredGeminiModel === 'gemini-2.5-flash'
     ? 'gemini-3.5-flash'
     : configuredGeminiModel;
+const geminiTimeoutMs = optionalPositiveInteger('GEMINI_TIMEOUT_MS', 15000);
+const openRouterApiKey = process.env.OPENROUTER_API_KEY?.trim() || null;
+const openRouterModel =
+  process.env.OPENROUTER_MODEL?.trim() || 'google/gemini-3.5-flash';
 
 function isAllowedFrontendOrigin(origin) {
   return !origin || allowedFrontendOrigins.has(origin);
@@ -143,4 +157,7 @@ module.exports = Object.freeze({
   geminiEnabled,
   diagnosticAiProvider,
   geminiModel,
+  geminiTimeoutMs,
+  openRouterApiKey,
+  openRouterModel,
 });

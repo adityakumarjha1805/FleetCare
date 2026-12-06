@@ -3,6 +3,7 @@ const crypto = require('node:crypto');
 const mongoose = require('mongoose');
 const authenticate = require('../middleware/authenticate');
 const DiagnosticRecord = require('../models/DiagnosticRecord');
+const MaintenanceRecord = require('../models/MaintenanceRecord');
 const Vehicle = require('../models/Vehicle');
 const diagnosticAnalysisService = require('../services/diagnosticAnalysisService');
 const { requireOperationalRole } = require('../middleware/authorize');
@@ -322,10 +323,58 @@ router.post('/:id/analyze', manageDiagnosticAccess, async (req, res, next) => {
       withOrganizationFilter(req, { _id: req.params.id }),
     ).populate(
       'vehicle',
-      'vehicleName registrationNumber make model year vehicleType',
+      'vehicleId vehicleName registrationNumber make model year vehicleType',
     );
     if (!record) {
       return notFound(res);
+    }
+
+    const vehicleId = record.vehicle?._id || record.vehicle;
+    let relatedDiagnosticCodes = [];
+    let maintenanceHistory = [];
+
+    if (mongoose.connection.readyState === 1 && vehicleId) {
+      try {
+        const [recentDiagnostics, recentMaintenance] = await Promise.all([
+          DiagnosticRecord.find(
+            withOrganizationFilter(req, {
+              vehicle: vehicleId,
+              _id: { $ne: record._id },
+            }),
+          )
+            .sort({ dateDetected: -1, createdAt: -1 })
+            .limit(10)
+            .select('code description severity status dateDetected odometer odometerUnit')
+            .lean(),
+          MaintenanceRecord.find(withOrganizationFilter(req, { vehicle: vehicleId }))
+            .sort({ maintenanceDate: -1, createdAt: -1 })
+            .limit(10)
+            .select('workOrderId type description status maintenanceDate completedAt odometer odometerUnit')
+            .lean(),
+        ]);
+
+        relatedDiagnosticCodes = recentDiagnostics.map((item) => ({
+          code: item.code,
+          description: item.description,
+          severity: item.severity,
+          status: item.status,
+          dateDetected: item.dateDetected,
+          odometer: item.odometer,
+          odometerUnit: item.odometerUnit,
+        }));
+        maintenanceHistory = recentMaintenance.map((item) => ({
+          workOrderId: item.workOrderId || null,
+          type: item.type,
+          description: item.description,
+          status: item.status,
+          maintenanceDate: item.maintenanceDate,
+          completedAt: item.completedAt,
+          odometer: item.odometer,
+          odometerUnit: item.odometerUnit,
+        }));
+      } catch {
+        // Supplemental history lookup must not block diagnostic analysis.
+      }
     }
 
     const analysis = await diagnosticAnalysisService.analyzeDiagnostic(
@@ -341,12 +390,17 @@ router.post('/:id/analyze', manageDiagnosticAccess, async (req, res, next) => {
         notes: record.notes,
         vehicle: record.vehicle
           ? {
+              vehicleId: record.vehicle.vehicleId || null,
+              vehicleName: record.vehicle.vehicleName,
+              registrationNumber: record.vehicle.registrationNumber,
               make: record.vehicle.make,
               model: record.vehicle.model,
               year: record.vehicle.year,
               vehicleType: record.vehicle.vehicleType,
             }
           : null,
+        relatedDiagnosticCodes,
+        maintenanceHistory,
       },
       { requestId: requestIdFor(req) },
     );

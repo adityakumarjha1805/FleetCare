@@ -159,23 +159,6 @@ export default function AIDiagnosticAgent() {
           </div>
         </header>
 
-        <aside className="ai-agent-prototype-note" aria-label="Prototype notice">
-          <span className="ai-agent-note-icon" aria-hidden="true">
-            i
-          </span>
-          <p>
-            <strong>
-              {providerStatus?.provider === "gemini"
-                ? `Gemini AI is active (${providerStatus.model}).`
-                : "Development mock is active."}
-            </strong>{" "}
-            {providerStatus?.provider === "gemini"
-              ? "Results are advisory and must be reviewed by a qualified mechanic."
-              : "Configure Gemini on the backend to enable live advisory analysis."}{" "}
-            A DTC does not confirm a faulty component or predict vehicle failure.
-          </p>
-        </aside>
-
         <section
           className="ai-agent-workspace"
           aria-labelledby="analysis-input-title"
@@ -361,7 +344,9 @@ export default function AIDiagnosticAgent() {
                 <p className="eyebrow">
                   {analysis.result.provider === "gemini"
                     ? "GEMINI AI ADVISORY RESPONSE"
-                    : "DEVELOPMENT MOCK RESPONSE"}
+                    : analysis.result.provider === "openrouter"
+                      ? "OPENROUTER AI ADVISORY RESPONSE"
+                      : "DEVELOPMENT MOCK RESPONSE"}
                 </p>
                 <h2 id="analysis-results-title">Diagnostic review</h2>
                 <p>

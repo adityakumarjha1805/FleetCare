@@ -965,3 +965,131 @@ test('Integration: Both providers failing returns AI_ALL_PROVIDERS_FAILED safely
   assert.equal(failureLog.fallbackErrorCode, 'AI_PROVIDER_ERROR');
   assert.equal(JSON.stringify(logger.entries).includes('or-key'), false);
 });
+
+test('env config throws when DIAGNOSTIC_AI_PROVIDER=gemini but GEMINI_API_KEY is missing', () => {
+  const result = spawnSync(
+    process.execPath,
+    [
+      '-e',
+      "try { require('./config/env'); console.log('LOADED_OK'); } catch (e) { console.log('THREW:' + e.message); process.exit(1); }",
+    ],
+    {
+      cwd: path.resolve(__dirname, '..'),
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        NODE_ENV: 'test',
+        MONGODB_URI: 'mongodb://127.0.0.1:27017/fleetcare_test',
+        FRONTEND_ORIGIN: 'http://localhost:3000',
+        JWT_SECRET: 'test-config-secret-at-least-32-bytes-long',
+        DIAGNOSTIC_AI_PROVIDER: 'gemini',
+        GEMINI_API_KEY: '',
+        OPENROUTER_API_KEY: '',
+      },
+    },
+  );
+  assert.notEqual(result.status, 0);
+  assert.match(result.stdout, /GEMINI_API_KEY is required/);
+});
+
+test('env config loads successfully with GEMINI_API_KEY and DIAGNOSTIC_AI_PROVIDER=gemini', () => {
+  const result = spawnSync(
+    process.execPath,
+    [
+      '-e',
+      "const c = require('./config/env'); console.log(JSON.stringify({ provider: c.diagnosticAiProvider, hasGeminiKey: Boolean(c.geminiApiKey), hasOpenRouterKey: Boolean(c.openRouterApiKey), model: c.geminiModel, timeout: c.geminiTimeoutMs }))",
+    ],
+    {
+      cwd: path.resolve(__dirname, '..'),
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        NODE_ENV: 'test',
+        MONGODB_URI: 'mongodb://127.0.0.1:27017/fleetcare_test',
+        FRONTEND_ORIGIN: 'http://localhost:3000',
+        JWT_SECRET: 'test-config-secret-at-least-32-bytes-long',
+        DIAGNOSTIC_AI_PROVIDER: 'gemini',
+        GEMINI_API_KEY: 'test-gemini-key-12345',
+        OPENROUTER_API_KEY: 'sk-or-test-openrouter-key',
+        OPENROUTER_MODEL: 'nvidia/nemotron-3.5-lightning:free',
+      },
+    },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  const parsed = JSON.parse(result.stdout.trim().split(/\r?\n/).pop());
+  assert.equal(parsed.provider, 'gemini');
+  assert.equal(parsed.hasGeminiKey, true);
+  assert.equal(parsed.hasOpenRouterKey, true);
+  assert.equal(parsed.model, 'gemini-3.5-flash');
+  assert.equal(parsed.timeout, 15000);
+});
+
+test('env config defaults to mock provider when no AI keys are configured', () => {
+  const result = spawnSync(
+    process.execPath,
+    [
+      '-e',
+      "const c = require('./config/env'); console.log(JSON.stringify({ provider: c.diagnosticAiProvider, hasGeminiKey: Boolean(c.geminiApiKey), hasOpenRouterKey: Boolean(c.openRouterApiKey) }))",
+    ],
+    {
+      cwd: path.resolve(__dirname, '..'),
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        NODE_ENV: 'test',
+        MONGODB_URI: 'mongodb://127.0.0.1:27017/fleetcare_test',
+        FRONTEND_ORIGIN: 'http://localhost:3000',
+        JWT_SECRET: 'test-config-secret-at-least-32-bytes-long',
+        DIAGNOSTIC_AI_PROVIDER: '',
+        GEMINI_API_KEY: '',
+        OPENROUTER_API_KEY: '',
+      },
+    },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  const parsed = JSON.parse(result.stdout.trim().split(/\r?\n/).pop());
+  assert.equal(parsed.provider, 'mock');
+  assert.equal(parsed.hasGeminiKey, false);
+  assert.equal(parsed.hasOpenRouterKey, false);
+});
+
+test('env config reads OPENROUTER_MODEL from environment', () => {
+  const result = spawnSync(
+    process.execPath,
+    [
+      '-e',
+      "const c = require('./config/env'); console.log(JSON.stringify({ model: c.openRouterModel, hasKey: Boolean(c.openRouterApiKey) }))",
+    ],
+    {
+      cwd: path.resolve(__dirname, '..'),
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        NODE_ENV: 'test',
+        MONGODB_URI: 'mongodb://127.0.0.1:27017/fleetcare_test',
+        FRONTEND_ORIGIN: 'http://localhost:3000',
+        JWT_SECRET: 'test-config-secret-at-least-32-bytes-long',
+        OPENROUTER_MODEL: 'nvidia/nemotron-3.5-lightning:free',
+        OPENROUTER_API_KEY: '',
+      },
+    },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  const parsed = JSON.parse(result.stdout.trim().split(/\r?\n/).pop());
+  assert.equal(parsed.model, 'nvidia/nemotron-3.5-lightning:free');
+  assert.equal(parsed.hasKey, false);
+});
+
+test('.env.example does not contain real API keys', () => {
+  const fs = require('node:fs');
+  const envExamplePath = path.resolve(__dirname, '..', '.env.example');
+  const content = fs.readFileSync(envExamplePath, 'utf8');
+  const lines = content.split(/\r?\n/);
+  const geminiLine = lines.find((l) => l.startsWith('GEMINI_API_KEY='));
+  const openRouterLine = lines.find((l) => l.startsWith('OPENROUTER_API_KEY='));
+  const geminiValue = geminiLine ? geminiLine.split('=').slice(1).join('=').trim() : '';
+  const openRouterValue = openRouterLine ? openRouterLine.split('=').slice(1).join('=').trim() : '';
+  assert.equal(geminiValue.length, 0, 'GEMINI_API_KEY must be empty in .env.example');
+  assert.equal(openRouterValue.length, 0, 'OPENROUTER_API_KEY must be empty in .env.example');
+  assert.ok(content.includes('OPENROUTER_MODEL=nvidia/nemotron-3.5-lightning:free'), '.env.example must specify the free OpenRouter model');
+});

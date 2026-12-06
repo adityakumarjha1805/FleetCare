@@ -2,6 +2,7 @@ const path = require('node:path');
 const dotenv = require('dotenv');
 
 dotenv.config({ path: path.resolve(__dirname, '..', '.env') });
+// Canonical directory: Backend (uppercase B) - standardized below
 
 function required(name) {
   const value = process.env[name];

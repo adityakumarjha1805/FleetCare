@@ -3,13 +3,16 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { fetchCurrentUser, logoutUser } from "../lib/auth-api";
+import { useAuthSession } from "./auth-guard";
+import { logoutUser } from "../lib/auth-api";
 import {
+  clearUnreadCountCache,
   fetchNotifications,
   fetchUnreadNotificationCount,
   markAllNotificationsRead,
   markNotificationRead,
 } from "../lib/notifications-api";
+import RouteSkeleton from "./route-skeleton";
 
 const navigationItems = [
   { label: "Dashboard", href: "/dashboard", icon: "dashboard" },
@@ -153,12 +156,8 @@ function NotificationCenter() {
     setIsLoading(true);
     setError("");
     try {
-      const [items, count] = await Promise.all([
-        fetchNotifications(),
-        fetchUnreadNotificationCount(),
-      ]);
+      const items = await fetchNotifications();
       setNotifications(items);
-      setUnreadCount(count);
     } catch (requestError) {
       if (requestError.status !== 401) {
         setError(requestError.message || "Unable to load notifications.");
@@ -169,8 +168,19 @@ function NotificationCenter() {
   }
 
   useEffect(() => {
-    const timer = window.setTimeout(loadNotifications, 0);
-    return () => window.clearTimeout(timer);
+    let active = true;
+    fetchUnreadNotificationCount()
+      .then((count) => {
+        if (active) setUnreadCount(count);
+      })
+      .catch((requestError) => {
+        if (active && requestError.status !== 401) {
+          setError(requestError.message || "Unable to load notifications.");
+        }
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   async function markRead(notification) {
@@ -181,6 +191,7 @@ function NotificationCenter() {
         current.map((item) => (item.id === updated.id ? updated : item)),
       );
       setUnreadCount((count) => Math.max(0, count - 1));
+      clearUnreadCountCache();
     } catch (requestError) {
       setError(requestError.message || "Unable to update notification.");
     }
@@ -193,6 +204,7 @@ function NotificationCenter() {
         current.map((notification) => ({ ...notification, read: true })),
       );
       setUnreadCount(0);
+      clearUnreadCountCache();
       setActionMessage("All notifications marked as read.");
     } catch (requestError) {
       setError(requestError.message || "Unable to update notifications.");
@@ -240,7 +252,12 @@ function NotificationCenter() {
           {error && <p className="notification-error" role="alert">{error}</p>}
           {actionMessage && <p className="notification-success" role="status">{actionMessage}</p>}
           {isLoading ? (
-            <p className="notification-feedback" role="status">Loading notifications…</p>
+            <div className="notification-skeleton" role="status" aria-label="Loading notifications">
+              <span className="sr-only">Loading notifications…</span>
+              <span />
+              <span />
+              <span />
+            </div>
           ) : notifications.length === 0 ? (
             <p className="notification-feedback">You’re all caught up.</p>
           ) : (
@@ -276,30 +293,16 @@ export default function AppShell({
 }) {
   const pathname = usePathname();
   const router = useRouter();
+  const { user } = useAuthSession();
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
-  const [user, setUser] = useState(null);
   const mobileToggleRef = useRef(null);
   const desktopToggleRef = useRef(null);
   const firstNavigationLinkRef = useRef(null);
   const sidebarRef = useRef(null);
   const wasMobileNavOpenRef = useRef(false);
-
-  useEffect(() => {
-    let active = true;
-    fetchCurrentUser()
-      .then((currentUser) => {
-        if (active) setUser(currentUser);
-      })
-      .catch(() => {
-        if (active) setUser(null);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   useEffect(() => {
     const desktopViewport = window.matchMedia("(min-width: 761px)");

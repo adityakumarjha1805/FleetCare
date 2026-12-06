@@ -2,6 +2,12 @@ const mongoose = require('mongoose');
 
 const serviceRequestSchema = new mongoose.Schema(
   {
+    serviceRequestId: {
+      type: String,
+      trim: true,
+      uppercase: true,
+      match: /^SR-\d{4}-\d{4,}$/,
+    },
     vehicle: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Vehicle',
@@ -70,6 +76,7 @@ const serviceRequestSchema = new mongoose.Schema(
 serviceRequestSchema.index({ owner: 1, requestedDate: -1 });
 serviceRequestSchema.index({ owner: 1, status: 1, preferredDate: 1 });
 serviceRequestSchema.index({ organization: 1, status: 1, preferredDate: 1 });
+serviceRequestSchema.index({ serviceRequestId: 1 }, { unique: true, partialFilterExpression: { serviceRequestId: { $exists: true, $ne: null } } });
 
 module.exports =
   mongoose.models.ServiceRequest ||

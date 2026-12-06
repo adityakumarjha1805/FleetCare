@@ -2,6 +2,12 @@ const mongoose = require('mongoose');
 
 const maintenanceRecordSchema = new mongoose.Schema(
   {
+    workOrderId: {
+      type: String,
+      trim: true,
+      uppercase: true,
+      match: /^WO-\d{4}-\d{3,}$/,
+    },
     vehicle: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Vehicle',
@@ -73,6 +79,10 @@ maintenanceRecordSchema.index({
   maintenanceDate: -1,
 });
 maintenanceRecordSchema.index({ organization: 1, maintenanceDate: 1 });
+maintenanceRecordSchema.index(
+  { workOrderId: 1 },
+  { unique: true, partialFilterExpression: { workOrderId: { $exists: true, $ne: null } } },
+);
 
 module.exports =
   mongoose.models.MaintenanceRecord ||

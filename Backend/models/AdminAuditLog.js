@@ -43,6 +43,20 @@ const adminAuditLogSchema = new mongoose.Schema(
       default: '',
       immutable: true,
     },
+    summary: {
+      type: String,
+      trim: true,
+      maxlength: 1000,
+      default: '',
+      immutable: true,
+    },
+    humanReadableId: {
+      type: String,
+      trim: true,
+      maxlength: 100,
+      default: '',
+      immutable: true,
+    },
   },
   { timestamps: { createdAt: true, updatedAt: false } },
 );

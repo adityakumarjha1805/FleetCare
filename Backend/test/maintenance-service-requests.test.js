@@ -7,6 +7,8 @@ process.env.JWT_SECRET = 'fleetcare-maintenance-tests-use-a-32-byte-secret';
 
 const app = require('../app');
 const config = require('../config/env');
+const Counter = require('../models/Counter');
+const DiagnosticRecord = require('../models/DiagnosticRecord');
 const MaintenanceRecord = require('../models/MaintenanceRecord');
 const ServiceRequest = require('../models/ServiceRequest');
 const User = require('../models/User');
@@ -16,18 +18,24 @@ const users = new Map();
 const vehicles = new Map();
 const maintenance = new Map();
 const requests = new Map();
+const counters = new Map();
 const originals = {
   userFindById: User.findById,
   vehicleFindOne: Vehicle.findOne,
+  vehicleFindByIdAndUpdate: Vehicle.findByIdAndUpdate,
+  counterFindOneAndUpdate: Counter.findOneAndUpdate,
+  diagnosticExists: DiagnosticRecord.exists,
   maintenanceCreate: MaintenanceRecord.create,
   maintenanceFind: MaintenanceRecord.find,
   maintenanceFindOne: MaintenanceRecord.findOne,
   maintenanceFindOneAndUpdate: MaintenanceRecord.findOneAndUpdate,
+  maintenanceExists: MaintenanceRecord.exists,
   requestCreate: ServiceRequest.create,
   requestFind: ServiceRequest.find,
   requestFindOne: ServiceRequest.findOne,
   requestFindOneAndUpdate: ServiceRequest.findOneAndUpdate,
   requestFindOneAndDelete: ServiceRequest.findOneAndDelete,
+  requestExists: ServiceRequest.exists,
 };
 const ownerA = new mongoose.Types.ObjectId();
 const ownerB = new mongoose.Types.ObjectId();
@@ -71,6 +79,9 @@ function makeQuery(value) {
       return this;
     },
     sort() {
+      return this;
+    },
+    lean() {
       return this;
     },
     then(resolve, reject) {
@@ -153,6 +164,28 @@ before(async () => {
   vehicles.set(otherVehicle._id.toString(), otherVehicle);
   Vehicle.findOne = async (filter) =>
     [...vehicles.values()].find((vehicle) => matches(vehicle, filter)) || null;
+  Vehicle.findByIdAndUpdate = async (id, update) => {
+    const vehicleId = id?._id || id;
+    const vehicle = vehicles.get(vehicleId?.toString());
+    if (vehicle) {
+      Object.assign(vehicle, update.$set || update, { updatedAt: new Date() });
+    }
+    return vehicle || null;
+  };
+  DiagnosticRecord.exists = async () => null;
+  MaintenanceRecord.exists = async () => null;
+  ServiceRequest.exists = async () => null;
+  Counter.findOneAndUpdate = async (filter, update, options = {}) => {
+    const counterId = filter._id;
+    let counter = counters.get(counterId);
+    if (!counter && options.upsert) {
+      counter = { _id: counterId, seq: 0 };
+      counters.set(counterId, counter);
+    }
+    if (!counter) return null;
+    counter.seq += update.$inc?.seq || 0;
+    return { ...counter };
+  };
 
   MaintenanceRecord.create = async (fields) => {
     const record = new MaintenanceRecord({
@@ -220,20 +253,26 @@ before(async () => {
 beforeEach(() => {
   maintenance.clear();
   requests.clear();
+  counters.clear();
 });
 
 after(async () => {
   User.findById = originals.userFindById;
   Vehicle.findOne = originals.vehicleFindOne;
+  Vehicle.findByIdAndUpdate = originals.vehicleFindByIdAndUpdate;
+  Counter.findOneAndUpdate = originals.counterFindOneAndUpdate;
+  DiagnosticRecord.exists = originals.diagnosticExists;
   MaintenanceRecord.create = originals.maintenanceCreate;
   MaintenanceRecord.find = originals.maintenanceFind;
   MaintenanceRecord.findOne = originals.maintenanceFindOne;
   MaintenanceRecord.findOneAndUpdate = originals.maintenanceFindOneAndUpdate;
+  MaintenanceRecord.exists = originals.maintenanceExists;
   ServiceRequest.create = originals.requestCreate;
   ServiceRequest.find = originals.requestFind;
   ServiceRequest.findOne = originals.requestFindOne;
   ServiceRequest.findOneAndUpdate = originals.requestFindOneAndUpdate;
   ServiceRequest.findOneAndDelete = originals.requestFindOneAndDelete;
+  ServiceRequest.exists = originals.requestExists;
 
   if (server) {
     await new Promise((resolve, reject) => {

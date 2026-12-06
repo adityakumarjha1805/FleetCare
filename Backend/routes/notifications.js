@@ -48,7 +48,8 @@ router.get('/', async (req, res, next) => {
       recipient: req.user.id,
     })
       .sort({ createdAt: -1 })
-      .limit(limit);
+      .limit(limit)
+      .lean();
     return res.json({
       success: true,
       data: { notifications: notifications.map(safeNotification) },

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import AppShell from "./app-shell";
+import RouteSkeleton from "./route-skeleton";
 import {
   cancelServiceRequest,
   createServiceRequest,
@@ -359,7 +360,7 @@ function ServiceRequestDialog({
             <div className="dialog-heading">
               <div>
                 <p className="eyebrow">SERVICE REQUEST</p>
-                <h2 id="service-request-details-title">{request.requestId}</h2>
+                <h2 id="service-request-details-title">{request.serviceRequestId || request.requestId}</h2>
                 <p className="dialog-description">
                   {request.vehicleName || selectedVehicle?.vehicleName} ·{" "}
                   {request.registrationNumber ||
@@ -427,7 +428,7 @@ function ServiceRequestDialog({
               >
                 <h3 id="cancel-request-title">Cancel this pending request?</h3>
                 <p>
-                  {request.requestId} will be permanently removed. This cannot
+                  {request.serviceRequestId || request.requestId} will be permanently removed. This cannot
                   be undone.
                 </p>
                 <div className="dialog-actions">
@@ -519,7 +520,7 @@ function ServiceRequestActions({ request, onView }) {
       className="text-action"
       type="button"
       onClick={(event) => onView(request, event)}
-      aria-label={`View details for ${request.requestId}`}
+      aria-label={`View details for ${request.serviceRequestId || request.requestId}`}
     >
       View details
     </button>
@@ -622,7 +623,7 @@ export default function ServiceRequestManagement() {
         (request.registrationNumber || "")
           .toLocaleLowerCase()
           .includes(query) ||
-        request.requestId.toLocaleLowerCase().includes(query);
+        (request.serviceRequestId || request.requestId || "").toLocaleLowerCase().includes(query);
       const matchesStatus =
         statusFilter === "All" || request.status === statusFilter;
       const matchesPriority =
@@ -1036,9 +1037,7 @@ export default function ServiceRequestManagement() {
           </div>
 
           {isLoading ? (
-            <div className="vehicle-empty-state" role="status">
-              Loading service requests...
-            </div>
+            <RouteSkeleton variant="table" />
           ) : visibleRequests.length > 0 ? (
             <>
               <div className="service-request-table-wrap">
@@ -1063,7 +1062,7 @@ export default function ServiceRequestManagement() {
                       <tr key={request.id}>
                         <td>
                           <span className="service-request-id">
-                            {request.requestId}
+                            {request.serviceRequestId || request.requestId}
                           </span>
                         </td>
                         <td>
@@ -1111,12 +1110,12 @@ export default function ServiceRequestManagement() {
                     key={request.id}
                   >
                     <article
-                      aria-labelledby={`mobile-${request.requestId}`}
+                      aria-labelledby={`mobile-${request.id}`}
                     >
                       <div className="service-request-mobile-heading">
                         <div>
-                          <h3 id={`mobile-${request.requestId}`}>
-                            {request.requestId}
+                          <h3 id={`mobile-${request.id}`}>
+                            {request.serviceRequestId || request.requestId}
                           </h3>
                           <span className="service-request-vehicle-name">
                             {request.vehicleName}

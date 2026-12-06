@@ -13,6 +13,8 @@ const {
   createWorkflowNotifications,
   platformRecipients,
 } = require('../services/notifications');
+const { computeVehicleStatus } = require('../utils/vehicleHealth');
+const { generateHumanId } = require('../utils/humanId');
 
 const router = express.Router();
 const maintenanceTypes = [
@@ -133,7 +135,9 @@ function safeMaintenance(record) {
 
   return {
     id: record._id.toString(),
+    workOrderId: record.workOrderId || null,
     vehicleId: vehicleId ? vehicleId.toString() : null,
+    vehicleHumanId: vehicle?.vehicleId || null,
     vehicleName: vehicle?.vehicleName || 'Vehicle unavailable',
     registrationNumber: vehicle?.registrationNumber || '—',
     type: record.type,
@@ -178,12 +182,34 @@ router.post('/', maintenanceAccess, async (req, res, next) => {
       );
     }
 
+    let workOrderId;
+    try {
+      workOrderId = await generateHumanId('workOrder');
+    } catch (idError) {
+      return sendError(
+        res,
+        500,
+        'HUMAN_ID_GENERATION_FAILED',
+        'Unable to generate work order identifier',
+      );
+    }
+
     const record = await MaintenanceRecord.create({
       ...values,
+      workOrderId,
       vehicle: vehicle._id,
       owner: req.user.id,
       organization: organizationValue(req),
     });
+
+    // Recalculate vehicle health after creating maintenance
+    try {
+      const healthStatus = await computeVehicleStatus(vehicle._id);
+      await Vehicle.findByIdAndUpdate(vehicle._id, { healthStatus });
+    } catch (healthError) {
+      console.error('Vehicle health recalculation failed after maintenance creation:', healthError.message);
+    }
+
     return res.status(201).json({
       success: true,
       data: { maintenance: safeMaintenance({ ...record.toObject(), vehicle }) },
@@ -204,8 +230,9 @@ router.get('/', maintenanceAccess, async (req, res, next) => {
 
   try {
     const records = await MaintenanceRecord.find(filter)
-      .populate('vehicle', 'vehicleName registrationNumber')
-      .sort({ maintenanceDate: 1, createdAt: -1 });
+      .populate('vehicle', 'vehicleName registrationNumber vehicleId')
+      .sort({ maintenanceDate: 1, createdAt: -1 })
+      .lean();
     return res.json({
       success: true,
       data: { maintenance: records.map(safeMaintenance) },
@@ -261,6 +288,15 @@ router.patch('/:id', maintenanceAccess, async (req, res, next) => {
       { new: true, runValidators: true },
     ).populate('vehicle', 'vehicleName registrationNumber');
     if (!record) return notFound(res);
+
+    // Recalculate vehicle health after completing maintenance
+    try {
+      const healthStatus = await computeVehicleStatus(record.vehicle);
+      await Vehicle.findByIdAndUpdate(record.vehicle, { healthStatus });
+    } catch (healthError) {
+      console.error('Vehicle health recalculation failed after maintenance completion:', healthError.message);
+    }
+
     const recipients = await platformRecipients(['admin'], req.user.id);
     await createWorkflowNotifications({
       recipientIds: recipients,

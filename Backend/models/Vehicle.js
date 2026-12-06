@@ -2,6 +2,12 @@ const mongoose = require('mongoose');
 
 const vehicleSchema = new mongoose.Schema(
   {
+    vehicleId: {
+      type: String,
+      trim: true,
+      uppercase: true,
+      match: /^VH-\d{3,}$/,
+    },
     vehicleName: {
       type: String,
       required: true,
@@ -75,6 +81,7 @@ const vehicleSchema = new mongoose.Schema(
 
 vehicleSchema.index({ owner: 1, registrationNumber: 1 }, { unique: true });
 vehicleSchema.index({ organization: 1, createdAt: -1 });
+vehicleSchema.index({ vehicleId: 1 }, { unique: true, partialFilterExpression: { vehicleId: { $exists: true, $ne: null } } });
 
 module.exports =
   mongoose.models.Vehicle || mongoose.model('Vehicle', vehicleSchema);

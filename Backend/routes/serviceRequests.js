@@ -13,6 +13,8 @@ const {
   createWorkflowNotifications,
   platformRecipients,
 } = require('../services/notifications');
+const { computeVehicleStatus } = require('../utils/vehicleHealth');
+const { generateHumanId } = require('../utils/humanId');
 
 const router = express.Router();
 const serviceTypes = [
@@ -121,8 +123,10 @@ function safeRequest(record) {
 
   return {
     id,
+    serviceRequestId: record.serviceRequestId || null,
     requestId: `SR-${requestedDate.slice(0, 4)}-${id.toUpperCase()}`,
     vehicleId: vehicleId ? vehicleId.toString() : null,
+    vehicleHumanId: vehicle?.vehicleId || null,
     vehicleName: vehicle?.vehicleName || 'Vehicle unavailable',
     registrationNumber: vehicle?.registrationNumber || '—',
     serviceType: record.serviceType,
@@ -161,14 +165,36 @@ router.post('/', createRequestAccess, async (req, res, next) => {
       return sendError(res, 404, 'VEHICLE_NOT_FOUND', 'Vehicle not found');
     }
 
+    let serviceRequestId;
+    try {
+      serviceRequestId = await generateHumanId('serviceRequest');
+    } catch (idError) {
+      return sendError(
+        res,
+        500,
+        'HUMAN_ID_GENERATION_FAILED',
+        'Unable to generate service request identifier',
+      );
+    }
+
     const record = await ServiceRequest.create({
       ...values,
+      serviceRequestId,
       vehicle: vehicle._id,
       owner: req.user.id,
       organization: organizationValue(req),
       requestedDate: new Date(),
       status: 'Pending',
     });
+
+    // Recalculate vehicle health after creating a service request
+    try {
+      const healthStatus = await computeVehicleStatus(vehicle._id);
+      await Vehicle.findByIdAndUpdate(vehicle._id, { healthStatus });
+    } catch (healthError) {
+      console.error('Vehicle health recalculation failed after service request creation:', healthError.message);
+    }
+
     const recipients = await platformRecipients(['admin'], req.user.id);
     await createWorkflowNotifications({
       recipientIds: recipients,
@@ -199,8 +225,9 @@ router.get('/', readRequestAccess, async (req, res, next) => {
 
   try {
     const requests = await ServiceRequest.find(filter)
-      .populate('vehicle', 'vehicleName registrationNumber')
-      .sort({ requestedDate: -1 });
+      .populate('vehicle', 'vehicleName registrationNumber vehicleId')
+      .sort({ requestedDate: -1 })
+      .lean();
     return res.json({
       success: true,
       data: { requests: requests.map(safeRequest) },
@@ -318,6 +345,15 @@ router.patch('/:id', transitionRequestAccess, async (req, res, next) => {
         'The service request status changed before this update could be applied',
       );
     }
+
+    // Recalculate vehicle health after service request status transition
+    try {
+      const healthStatus = await computeVehicleStatus(updated.vehicle);
+      await Vehicle.findByIdAndUpdate(updated.vehicle, { healthStatus });
+    } catch (healthError) {
+      console.error('Vehicle health recalculation failed after service request status transition:', healthError.message);
+    }
+
     await createWorkflowNotifications({
       recipientIds: [current.owner],
       title: 'Service request status updated',
@@ -347,6 +383,15 @@ router.delete('/:id', createRequestAccess, async (req, res, next) => {
       }),
     ).populate('vehicle', 'vehicleName registrationNumber');
     if (!record) return notFound(res);
+
+    // Recalculate vehicle health after cancelling a service request
+    try {
+      const healthStatus = await computeVehicleStatus(record.vehicle);
+      await Vehicle.findByIdAndUpdate(record.vehicle, { healthStatus });
+    } catch (healthError) {
+      console.error('Vehicle health recalculation failed after service request cancellation:', healthError.message);
+    }
+
     return res.json({
       success: true,
       data: { request: safeRequest(record) },

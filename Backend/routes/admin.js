@@ -13,6 +13,7 @@ const PartsRequest = require('../models/PartsRequest');
 const Notification = require('../models/Notification');
 const Organization = require('../models/Organization');
 const { recordAdminAction, runAdminTransaction } = require('../services/adminTransactions');
+const { generateHumanId } = require('../utils/humanId');
 
 const router = express.Router();
 router.use(authenticate, authorize({ roles: ['admin'] }));
@@ -56,6 +57,7 @@ function safeUser(user) {
 function safePart(part) {
   return {
     id: part._id.toString(),
+    partId: part.partId || null,
     name: part.name,
     sku: part.partNumber,
     description: part.description || '',
@@ -71,13 +73,77 @@ function safePart(part) {
   };
 }
 
+function withOptionalPopulate(query, path, select) {
+  if (!query || typeof query.populate !== 'function') {
+    return query;
+  }
+  return query.populate(path, select);
+}
+
+function isObjectIdString(value) {
+  return typeof value === 'string' && /^[a-f\d]{24}$/i.test(value);
+}
+
+function fallbackAuditSummary(record, actorName) {
+  const targetName =
+    record.newValue?.name ||
+    record.previousValue?.name ||
+    (record.humanReadableId && !isObjectIdString(record.humanReadableId)
+      ? record.humanReadableId
+      : record.recordType);
+
+  switch (record.action) {
+    case 'part.created':
+      return `${actorName} added ${targetName} to inventory`;
+    case 'part.updated':
+      return `${actorName} updated ${targetName}`;
+    case 'part.deleted':
+      return `${actorName} archived ${targetName} from active inventory`;
+    case 'part.stock_adjusted': {
+      const prevQty = record.previousValue?.stockQuantity;
+      const nextQty = record.newValue?.stockQuantity;
+      if (prevQty !== undefined && nextQty !== undefined) {
+        return `${actorName} updated ${targetName} stock: ${prevQty} → ${nextQty} units`;
+      }
+      return `${actorName} updated ${targetName} stock`;
+    }
+    case 'user.role_changed':
+      return `${actorName} changed ${targetName}'s role: ${record.previousValue?.role ?? '—'} → ${record.newValue?.role ?? '—'}`;
+    case 'user.suspended':
+      return `${actorName} suspended ${targetName}'s account`;
+    case 'user.activated':
+      return `${actorName} activated ${targetName}'s account`;
+    case 'user.deleted':
+      return `${actorName} ${record.newValue?.mode === 'permanent' ? 'permanently deleted' : 'archived'} ${targetName}'s account`;
+    default:
+      return `${actorName} performed ${record.action} on ${targetName}`;
+  }
+}
+
 function safeAuditRecord(record) {
+  const admin =
+    record.administrator && typeof record.administrator === 'object' && record.administrator._id
+      ? record.administrator
+      : null;
+  const adminId = admin ? admin._id.toString() : record.administrator.toString();
+  const administratorName = admin?.name || 'Administrator';
+  const administratorEmail = admin?.email || null;
+  const rawHumanId = record.humanReadableId;
+  const humanReadableId =
+    rawHumanId && !isObjectIdString(rawHumanId)
+      ? rawHumanId
+      : record.newValue?.partId || record.newValue?.sku || null;
+
   return {
     id: record._id.toString(),
-    administratorId: record.administrator.toString(),
+    administratorId: adminId,
+    administratorName,
+    administratorEmail,
     action: record.action,
     recordType: record.recordType,
     recordId: record.recordId.toString(),
+    humanReadableId,
+    summary: record.summary || fallbackAuditSummary({ ...record, humanReadableId }, administratorName),
     previousValue: record.previousValue,
     newValue: record.newValue,
     reason: record.reason || '',
@@ -87,10 +153,46 @@ function safeAuditRecord(record) {
 
 function safeRecord(record) {
   const value = typeof record.toObject === 'function' ? record.toObject() : record;
+  const ownerObj =
+    value.owner && typeof value.owner === 'object' && value.owner._id
+      ? value.owner
+      : value.requestedBy && typeof value.requestedBy === 'object' && value.requestedBy._id
+        ? value.requestedBy
+        : null;
+  const vehicleObj =
+    value.vehicle && typeof value.vehicle === 'object' && value.vehicle._id
+      ? value.vehicle
+      : null;
+
+  const ownerId = ownerObj ? ownerObj._id.toString() : value.owner?.toString() || value.requestedBy?.toString() || null;
+  const vehicleObjectId = vehicleObj ? vehicleObj._id.toString() : value.vehicle?.toString() || null;
+
   return {
     id: value._id.toString(),
-    owner: value.owner?.toString() || value.requestedBy?.toString() || null,
-    vehicle: value.vehicle?.toString() || null,
+    humanReadableId: value.vehicleId || value.serviceRequestId || value.workOrderId || value.partId || null,
+    vehicleId: value.vehicleId || null,
+    serviceRequestId: value.serviceRequestId || null,
+    workOrderId: value.workOrderId || null,
+    vehicleName: value.vehicleName || vehicleObj?.vehicleName || null,
+    vehicleHumanId: vehicleObj?.vehicleId || null,
+    registrationNumber: value.registrationNumber || vehicleObj?.registrationNumber || null,
+    make: value.make || null,
+    model: value.model || null,
+    year: value.year ?? null,
+    vehicleType: value.vehicleType || null,
+    healthStatus: value.healthStatus || null,
+    serviceType: value.serviceType || null,
+    type: value.type || null,
+    priority: value.priority || null,
+    description: value.description || null,
+    code: value.code || null,
+    severity: value.severity || null,
+    maintenanceDate: value.maintenanceDate || null,
+    preferredDate: value.preferredDate || null,
+    owner: ownerId,
+    ownerName: ownerObj?.name || null,
+    ownerEmail: ownerObj?.email || null,
+    vehicle: vehicleObjectId,
     status: value.status || null,
     createdAt: value.createdAt,
     updatedAt: value.updatedAt,
@@ -250,7 +352,11 @@ router.get('/summary', async (req, res, next) => {
       Part.countDocuments({ isArchived: { $ne: true }, stockQuantity: 0 }),
       Part.find({ isArchived: { $ne: true } }).sort({ createdAt: -1 }).limit(5),
       Part.find({ isArchived: { $ne: true } }).sort({ updatedAt: -1 }).limit(5),
-      AdminAuditLog.find({}).sort({ createdAt: -1 }).limit(10),
+      withOptionalPopulate(
+        AdminAuditLog.find({}).sort({ createdAt: -1 }).limit(10),
+        'administrator',
+        'name email',
+      ),
     ]);
 
     return res.json({
@@ -290,6 +396,7 @@ router.get('/parts', async (req, res, next) => {
     const search = new RegExp(escapeRegex(req.query.q.trim().slice(0, 100)), 'i');
     filter.$or = [
       { name: search },
+      { partId: search },
       { partNumber: search },
       { category: search },
       { description: search },
@@ -333,6 +440,13 @@ router.post('/parts', async (req, res, next) => {
   if (error) return sendError(res, 400, 'INVALID_PART', error);
 
   try {
+    let partId;
+    try {
+      partId = await generateHumanId('part');
+    } catch (idError) {
+      return sendError(res, 500, 'HUMAN_ID_GENERATION_FAILED', 'Unable to generate part identifier');
+    }
+
     const part = await runAdminTransaction(async (session) => {
       const duplicate = await Part.findOne({ partNumber: values.partNumber }).session(session);
       if (duplicate) {
@@ -342,7 +456,7 @@ router.post('/parts', async (req, res, next) => {
         throw conflict;
       }
       const [created] = await Part.create(
-        [{ ...values, stockQuantity: 0, availability: 'out_of_stock', isSampleCatalog: false }],
+        [{ ...values, partId, stockQuantity: 0, availability: 'out_of_stock', isSampleCatalog: false }],
         { session },
       );
       await recordAdminAction(session, {
@@ -350,6 +464,8 @@ router.post('/parts', async (req, res, next) => {
         action: 'part.created',
         recordType: 'Part',
         recordId: created._id,
+        recordName: created.name,
+        humanReadableId: partId,
         newValue: safePart(created),
       });
       return created;
@@ -392,6 +508,8 @@ router.patch('/parts/:id', async (req, res, next) => {
         action: 'part.updated',
         recordType: 'Part',
         recordId: updated._id,
+        recordName: updated.name,
+        humanReadableId: updated.partId || updated.partNumber || null,
         previousValue,
         newValue: safePart(updated),
       });
@@ -475,6 +593,8 @@ router.patch('/parts/:id/stock', async (req, res, next) => {
         action: 'part.stock_adjusted',
         recordType: 'Part',
         recordId: updated._id,
+        recordName: updated.name,
+        humanReadableId: updated.partId || updated.partNumber || null,
         previousValue: { stockQuantity: previousQuantity },
         newValue: { stockQuantity: updated.stockQuantity },
         reason: reason.value,
@@ -513,6 +633,8 @@ router.delete('/parts/:id', async (req, res, next) => {
         action: 'part.deleted',
         recordType: 'Part',
         recordId: archived._id,
+        recordName: archived.name,
+        humanReadableId: archived.partId || archived.partNumber || null,
         previousValue,
         newValue: { isArchived: true, status: 'discontinued' },
         reason: reason.value,
@@ -606,6 +728,8 @@ router.patch('/users/:id/role', async (req, res, next) => {
         action: 'user.role_changed',
         recordType: 'User',
         recordId: updated._id,
+        recordName: updated.name,
+        humanReadableId: updated.email,
         previousValue: { role: current.role },
         newValue: { role: updated.role },
         reason: reason.value,
@@ -652,6 +776,8 @@ router.patch('/users/:id/status', async (req, res, next) => {
         action: req.body.status === 'suspended' ? 'user.suspended' : 'user.activated',
         recordType: 'User',
         recordId: updated._id,
+        recordName: updated.name,
+        humanReadableId: updated.email,
         previousValue: { accountStatus: current.accountStatus || 'active' },
         newValue: { accountStatus: updated.accountStatus },
         reason: reason.value,
@@ -717,6 +843,8 @@ router.delete('/users/:id', async (req, res, next) => {
         action: 'user.deleted',
         recordType: 'User',
         recordId: current._id,
+        recordName: current.name,
+        humanReadableId: current.email,
         previousValue: { role: current.role, accountStatus: current.accountStatus || 'active' },
         newValue: { accountStatus: 'deleted', mode: req.body.mode },
         reason: reason.value,
@@ -750,7 +878,11 @@ router.get('/activity', async (req, res, next) => {
 
   try {
     const [records, total] = await Promise.all([
-      AdminAuditLog.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit),
+      withOptionalPopulate(
+        AdminAuditLog.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit),
+        'administrator',
+        'name email',
+      ),
       AdminAuditLog.countDocuments(filter),
     ]);
     return res.json({
@@ -765,7 +897,17 @@ router.get('/activity', async (req, res, next) => {
 for (const [name, Model] of Object.entries(recordCollections)) {
   router.get(`/${name}`, async (req, res, next) => {
     try {
-      const records = await Model.find({}).sort({ createdAt: -1 }).limit(100);
+      let query = Model.find({}).sort({ createdAt: -1 }).limit(100);
+      if (Model.schema?.path('owner')) {
+        query = withOptionalPopulate(query, 'owner', 'name email');
+      }
+      if (Model.schema?.path('requestedBy')) {
+        query = withOptionalPopulate(query, 'requestedBy', 'name email');
+      }
+      if (Model.schema?.path('vehicle')) {
+        query = withOptionalPopulate(query, 'vehicle', 'vehicleName vehicleId registrationNumber');
+      }
+      const records = await query;
       return res.json({ success: true, data: { [name]: records.map(safeRecord) } });
     } catch (error) {
       return next(error);

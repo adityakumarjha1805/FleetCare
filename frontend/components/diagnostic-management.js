@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import AppShell from "./app-shell";
+import RouteSkeleton from "./route-skeleton";
 import { getSampleCodeKnowledge } from "../lib/diagnostic-sample-analysis";
 import {
   createDiagnostic,
@@ -897,9 +898,7 @@ export default function DiagnosticManagement() {
           </div>
 
           {isLoading ? (
-            <div className="vehicle-empty-state" role="status">
-              Loading diagnostic records...
-            </div>
+            <RouteSkeleton variant="table" />
           ) : visibleRecords.length > 0 ? (
             <>
               <div className="diagnostic-table-wrap">

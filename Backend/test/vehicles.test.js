@@ -7,17 +7,27 @@ process.env.JWT_SECRET = 'fleetcare-vehicle-tests-use-a-32-byte-secret';
 
 const app = require('../app');
 const config = require('../config/env');
+const Counter = require('../models/Counter');
+const DiagnosticRecord = require('../models/DiagnosticRecord');
+const MaintenanceRecord = require('../models/MaintenanceRecord');
+const ServiceRequest = require('../models/ServiceRequest');
 const User = require('../models/User');
 const Vehicle = require('../models/Vehicle');
 
 const users = new Map();
 const vehicles = new Map();
+const counters = new Map();
 const originalUserFindById = User.findById;
 const originalVehicleCreate = Vehicle.create;
 const originalVehicleFind = Vehicle.find;
 const originalVehicleFindOne = Vehicle.findOne;
 const originalVehicleFindOneAndUpdate = Vehicle.findOneAndUpdate;
+const originalVehicleFindByIdAndUpdate = Vehicle.findByIdAndUpdate;
 const originalVehicleFindOneAndDelete = Vehicle.findOneAndDelete;
+const originalCounterFindOneAndUpdate = Counter.findOneAndUpdate;
+const originalDiagnosticExists = DiagnosticRecord.exists;
+const originalMaintenanceExists = MaintenanceRecord.exists;
+const originalServiceRequestExists = ServiceRequest.exists;
 const ownerA = new mongoose.Types.ObjectId();
 const ownerB = new mongoose.Types.ObjectId();
 let server;
@@ -118,12 +128,22 @@ before(async () => {
     vehicles.set(vehicle._id.toString(), vehicle);
     return vehicle;
   };
-  Vehicle.find = (filter) => ({
-    sort: async () =>
-      [...vehicles.values()]
+  Vehicle.find = (filter) => {
+    const records = [...vehicles.values()]
         .filter((vehicle) => matches(vehicle, filter))
-        .sort((a, b) => b.createdAt - a.createdAt),
-  });
+        .sort((a, b) => b.createdAt - a.createdAt);
+    return {
+      sort() {
+        return this;
+      },
+      lean() {
+        return this;
+      },
+      then(resolve, reject) {
+        return Promise.resolve(records).then(resolve, reject);
+      },
+    };
+  };
   Vehicle.findOne = async (filter) => findVehicle(filter);
   Vehicle.findOneAndUpdate = async (filter, update) => {
     const vehicle = findVehicle(filter);
@@ -140,6 +160,14 @@ before(async () => {
     Object.assign(vehicle, changes, { updatedAt: new Date() });
     return vehicle;
   };
+  Vehicle.findByIdAndUpdate = async (id, update) => {
+    const vehicle = vehicles.get(id?.toString());
+    if (!vehicle) {
+      return null;
+    }
+    Object.assign(vehicle, update.$set || update, { updatedAt: new Date() });
+    return vehicle;
+  };
   Vehicle.findOneAndDelete = async (filter) => {
     const vehicle = findVehicle(filter);
     if (vehicle) {
@@ -147,6 +175,22 @@ before(async () => {
     }
     return vehicle;
   };
+  Counter.findOneAndUpdate = async (filter, update, options = {}) => {
+    const counterId = filter._id;
+    let counter = counters.get(counterId);
+    if (!counter && options.upsert) {
+      counter = { _id: counterId, seq: 0 };
+      counters.set(counterId, counter);
+    }
+    if (!counter) {
+      return null;
+    }
+    counter.seq += update.$inc?.seq || 0;
+    return { ...counter };
+  };
+  DiagnosticRecord.exists = async () => null;
+  MaintenanceRecord.exists = async () => null;
+  ServiceRequest.exists = async () => null;
 
   server = await new Promise((resolve) => {
     const listeningServer = app.listen(0, () => resolve(listeningServer));
@@ -156,6 +200,7 @@ before(async () => {
 
 beforeEach(() => {
   vehicles.clear();
+  counters.clear();
 });
 
 after(async () => {
@@ -164,7 +209,12 @@ after(async () => {
   Vehicle.find = originalVehicleFind;
   Vehicle.findOne = originalVehicleFindOne;
   Vehicle.findOneAndUpdate = originalVehicleFindOneAndUpdate;
+  Vehicle.findByIdAndUpdate = originalVehicleFindByIdAndUpdate;
   Vehicle.findOneAndDelete = originalVehicleFindOneAndDelete;
+  Counter.findOneAndUpdate = originalCounterFindOneAndUpdate;
+  DiagnosticRecord.exists = originalDiagnosticExists;
+  MaintenanceRecord.exists = originalMaintenanceExists;
+  ServiceRequest.exists = originalServiceRequestExists;
 
   if (server) {
     await new Promise((resolve, reject) => {

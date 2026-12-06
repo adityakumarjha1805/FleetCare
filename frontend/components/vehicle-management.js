@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import AppShell from "./app-shell";
+import RouteSkeleton from "./route-skeleton";
 import {
   createVehicle as createVehicleRequest,
   fetchVehicles,
@@ -53,6 +54,7 @@ function formatOdometer(value) {
 function toDisplayVehicle(vehicle) {
   return {
     id: vehicle.id,
+    vehicleId: vehicle.vehicleId || null,
     name: vehicle.vehicleName,
     registrationNumber: vehicle.registrationNumber,
     manufacturer: vehicle.make,
@@ -353,6 +355,12 @@ function VehicleDialog({
               </button>
             </div>
             <dl className="vehicle-details-grid">
+              {selectedVehicle.vehicleId && (
+                <div>
+                  <dt>Vehicle ID</dt>
+                  <dd>{selectedVehicle.vehicleId}</dd>
+                </div>
+              )}
               <div>
                 <dt>Registration number</dt>
                 <dd>{selectedVehicle.registrationNumber}</dd>
@@ -714,9 +722,7 @@ export default function VehicleManagement() {
           </div>
 
           {isLoadingVehicles ? (
-            <p className="form-data-note" role="status" aria-live="polite">
-              Loading your vehicles...
-            </p>
+            <RouteSkeleton variant="table" />
           ) : vehicleLoadError ? (
             <div className="vehicle-empty-state" role="alert">
               <h3>Unable to load vehicles</h3>
@@ -742,7 +748,7 @@ export default function VehicleManagement() {
                       <div className="vehicle-card-title">
                         <h3 id={`vehicle-name-${vehicle.id}`}>{vehicle.name}</h3>
                         <span className="vehicle-registration">
-                          {vehicle.registrationNumber}
+                          {vehicle.vehicleId ? `${vehicle.vehicleId} · ` : ""}{vehicle.registrationNumber}
                         </span>
                       </div>
                       <StatusBadge status={vehicle.status} />

@@ -107,3 +107,27 @@ export async function fetchAdminActivity(filters = {}) {
   }
   return data;
 }
+
+export async function fetchAdminVehicles() {
+  const data = await apiRequest("/admin/vehicles");
+  if (!Array.isArray(data?.vehicles)) {
+    throw new ApiError("The server returned an invalid vehicles list.", 502, "INVALID_RESPONSE");
+  }
+  return data.vehicles;
+}
+
+export async function fetchAdminServiceRequests() {
+  const data = await apiRequest("/admin/serviceRequests");
+  if (!Array.isArray(data?.serviceRequests)) {
+    throw new ApiError("The server returned an invalid service requests list.", 502, "INVALID_RESPONSE");
+  }
+  return data.serviceRequests;
+}
+
+export async function fetchAdminWorkOrders() {
+  const data = await apiRequest("/admin/maintenance");
+  if (!Array.isArray(data?.maintenance)) {
+    throw new ApiError("The server returned an invalid work orders list.", 502, "INVALID_RESPONSE");
+  }
+  return data.maintenance;
+}

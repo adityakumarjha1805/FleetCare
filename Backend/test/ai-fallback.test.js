@@ -1171,7 +1171,7 @@ test('OpenRouter HTTP 200 with malformed JSON throws AI_INVALID_RESPONSE', async
   );
 });
 
-test('OpenRouter HTTP 401 authentication failure throws AI_PROVIDER_ERROR', async () => {
+test('OpenRouter HTTP 401 authentication failure throws AI_PROVIDER_AUTH_ERROR', async () => {
   const logger = createMemoryLogger();
   const openRouter = createOpenRouterProvider({
     apiKey: 'or-key',
@@ -1190,7 +1190,7 @@ test('OpenRouter HTTP 401 authentication failure throws AI_PROVIDER_ERROR', asyn
     (error) =>
       error instanceof DiagnosticProviderError &&
       error.statusCode === 401 &&
-      error.code === 'AI_PROVIDER_ERROR',
+      error.code === 'AI_PROVIDER_AUTH_ERROR',
   );
 });
 
@@ -1318,6 +1318,72 @@ test('OpenRouter abort signal from external source triggers AI_PROVIDER_TIMEOUT'
       error.statusCode === 504 &&
       error.code === 'AI_PROVIDER_TIMEOUT',
   );
+});
+
+test('OpenRouter fallback does not receive the Gemini abort signal from context', async () => {
+  const logger = createMemoryLogger();
+  let capturedFallbackContext = null;
+
+  const gemini = createGeminiProvider({
+    apiKey: 'gem-key',
+    model: 'gemini-3.5-flash',
+    timeoutMs: 50,
+    maxRetries: 0,
+    logger,
+    clientFactory: () => ({
+      models: {
+        generateContent: ({ config }) =>
+          new Promise((resolve, reject) => {
+            config.abortSignal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
+            setTimeout(() => resolve({ text: validJsonPayload('Late Gemini') }), 200);
+          }),
+      },
+    }),
+  });
+
+  const fallbackProvider = {
+    analyze: async (_diagnostic, context) => {
+      capturedFallbackContext = context;
+      return {
+        provider: 'openrouter',
+        model: 'nvidia/nemotron-3.5-lightning:free',
+        summary: 'OpenRouter fallback',
+        supported: true,
+        title: 'OpenRouter advisory analysis',
+        explanation: 'OpenRouter fallback',
+        possibleCauses: [],
+        severity: 'High',
+        recommendedInspectionSteps: [],
+        recommendedChecks: [],
+        suggestedMaintenanceActions: [],
+        confidenceLevel: 'Low',
+        safetyWarnings: [],
+        limitationsAndDisclaimer: 'Advisory only.',
+        recordedSeverity: 'High',
+        severityAssessment: 'test',
+        uncertainty: '',
+        mechanicReviewRequired: true,
+        humanApprovalRequired: true,
+      };
+    },
+  };
+
+  const service = createDiagnosticAnalysisService(gemini, {
+    fallbackProvider,
+    primaryModel: 'gemini-3.5-flash',
+    fallbackModel: 'nvidia/nemotron-3.5-lightning:free',
+    timeoutMs: 40,
+    logger,
+  });
+
+  const abortSignal = new AbortController().signal;
+  const result = await service.analyze(richDiagnosticContext, { requestId: 'req-signal-isolation', signal: abortSignal });
+
+  assert.equal(result.provider, 'openrouter');
+  assert.equal(result.summary, 'OpenRouter fallback');
+  // The OpenRouter fallback provider must NOT receive the Gemini abort signal via context.
+  assert.equal(capturedFallbackContext.signal, undefined, 'signal must be stripped from fallback context');
+  assert.equal(capturedFallbackContext.requestId, 'req-signal-isolation');
 });
 
 test('Gemini timeout and OpenRouter timeout are independent', async () => {

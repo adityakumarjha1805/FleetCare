@@ -99,15 +99,20 @@ function createFallbackOrchestrator({
             toProvider: 'openrouter',
             toModel: fallbackModel,
             reason,
-            timeoutMs,
+            timeoutMs: config.openRouterTimeoutMs,
             primaryErrorCode: primaryError?.code || null,
             requestId,
           });
 
           try {
+            // Use a fresh AbortController for the fallback provider so Gemini's
+            // abort signal cannot cancel OpenRouter's independent 30000ms timer.
+            const fallbackSignal = fallbackProvider.providerName === 'openrouter'
+              ? undefined
+              : context.signal;
             const fallbackResult = await fallbackProvider.analyze(diagnostic, {
-              ...context,
               requestId,
+              signal: fallbackSignal,
             });
             if (settled) return;
             settled = true;
@@ -242,7 +247,7 @@ function createDiagnosticAnalysisService(
       fallbackProvider: openRouter,
       primaryModel: config.geminiModel,
       fallbackModel: config.openRouterModel,
-      timeoutMs: 5000,
+      timeoutMs,
       logger,
     });
   }

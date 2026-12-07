@@ -167,7 +167,11 @@ function createOpenRouterProvider({
           throw new DiagnosticProviderError(
             payload.error.message || `OpenRouter provider error: ${payload.error.type || 'unknown'}`,
             status,
-            status === 429 ? 'AI_RATE_LIMITED' : 'AI_PROVIDER_ERROR',
+            status === 401
+              ? 'AI_PROVIDER_AUTH_ERROR'
+              : status === 429
+                ? 'AI_RATE_LIMITED'
+                : 'AI_PROVIDER_ERROR',
           );
         }
 
@@ -175,7 +179,11 @@ function createOpenRouterProvider({
           throw new DiagnosticProviderError(
             payload?.error?.message || `OpenRouter HTTP ${response.status}`,
             response.status,
-            response.status === 429 ? 'AI_RATE_LIMITED' : 'AI_PROVIDER_ERROR',
+            response.status === 401
+              ? 'AI_PROVIDER_AUTH_ERROR'
+              : response.status === 429
+                ? 'AI_RATE_LIMITED'
+                : 'AI_PROVIDER_ERROR',
           );
         }
 

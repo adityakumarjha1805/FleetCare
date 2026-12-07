@@ -71,4 +71,8 @@ userSchema.pre('save', async function () {
   }
 });
 
+// Index frequently queried fields
+userSchema.index({ role: 1, accountStatus: 1 });
+userSchema.index({ accountStatus: 1 });
+
 module.exports = mongoose.models.User || mongoose.model('User', userSchema);

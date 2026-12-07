@@ -4,7 +4,11 @@ export const instant = false;
 
 export const metadata = {
   title: "Reports & Analytics | Telfay",
-  description: "Review organization fleet and maintenance activity.",
+  description: "View fleet operation reports including maintenance history, diagnostic summaries, and vehicle analytics.",
+  robots: {
+    index: false,
+    follow: false,
+  },
 };
 
 export default function ReportsPage() {

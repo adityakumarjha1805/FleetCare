@@ -7,6 +7,18 @@ const nextConfig = {
   },
   cacheComponents: true,
   partialPrefetching: true,
+  // Image optimization configuration
+  images: {
+    domains: [""],
+    // Allow external images from unsized sources
+    remotePatterns: [
+      {
+        protocol: "https",
+        hostname: "telfay.vercel.app",
+        pathname: "/**",
+      },
+    ],
+  },
   async headers() {
     return [
       {
@@ -24,15 +36,17 @@ const nextConfig = {
           },
         ],
       },
-    ];
-  },
-  turbopack: {
-    rules: {
-      "*.css": {
-        loaders: ["@tailwindcss/turbopack"],
-        as: "*.css",
+      {
+        // Optimize CORS preflight requests
+        source: "/api/:path*",
+        headers: [
+          { key: "Access-Control-Allow-Credentials", value: "true" },
+          { key: "Access-Control-Allow-Origin", value: "*" },
+          { key: "Access-Control-Allow-Methods", value: "GET,POST,PUT,PATCH,DELETE,OPTIONS" },
+          { key: "Access-Control-Allow-Headers", value: "Content-Type,Authorization" },
+        ],
       },
-    },
+    ];
   },
 };
 

@@ -85,4 +85,9 @@ partSchema.index({ name: 'text', partNumber: 'text', category: 'text' });
 partSchema.index({ isArchived: 1, status: 1, category: 1 });
 partSchema.index({ partId: 1 }, { unique: true, partialFilterExpression: { partId: { $exists: true, $ne: null } } });
 
+// Index frequently queried fields
+partSchema.index({ isArchived: 1 });
+partSchema.index({ category: 1, isArchived: 1 });
+partSchema.index({ name: 'text', partNumber: 'text' });
+
 module.exports = mongoose.models.Part || mongoose.model('Part', partSchema);

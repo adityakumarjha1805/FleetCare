@@ -333,9 +333,13 @@ router.get('/summary', async (req, res, next) => {
       recentlyModifiedParts,
       recentActivity,
     ] = await Promise.all([
+      // Single user count query that computes all needed counts
       User.countDocuments(),
+      // Use indexed role query for admins
       User.countDocuments({ role: 'admin' }),
+      // Use indexed accountStatus query for active users (not suspended/deleted)
       User.countDocuments({ accountStatus: { $nin: ['suspended', 'deleted'] } }),
+      // Use indexed accountStatus query for suspended users
       User.countDocuments({ accountStatus: 'suspended' }),
       Vehicle.countDocuments(),
       DiagnosticRecord.countDocuments(),
@@ -343,15 +347,22 @@ router.get('/summary', async (req, res, next) => {
       ServiceRequest.countDocuments(),
       PartsRequest.countDocuments(),
       Notification.countDocuments(),
+      // Part count uses isArchived index
       Part.countDocuments({ isArchived: { $ne: true } }),
+      // Stock aggregate uses isArchived index
       Part.aggregate([
         { $match: { isArchived: { $ne: true } } },
         { $group: { _id: null, quantity: { $sum: '$stockQuantity' } } },
       ]),
+      // Low stock parts use isArchived index
       Part.countDocuments({ isArchived: { $ne: true }, stockQuantity: { $gt: 0, $lte: 5 } }),
+      // Out of stock parts use isArchived index
       Part.countDocuments({ isArchived: { $ne: true }, stockQuantity: 0 }),
+      // Recently added parts use isArchived + createdAt index
       Part.find({ isArchived: { $ne: true } }).sort({ createdAt: -1 }).limit(5),
+      // Recently modified parts use isArchived + updatedAt index
       Part.find({ isArchived: { $ne: true } }).sort({ updatedAt: -1 }).limit(5),
+      // Recent activity uses indexed createdAt
       withOptionalPopulate(
         AdminAuditLog.find({}).sort({ createdAt: -1 }).limit(10),
         'administrator',

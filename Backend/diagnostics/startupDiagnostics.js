@@ -1,4 +1,4 @@
-const config = require('../Backend/config/env');
+const config = require('../config/env');
 
 // Safe diagnostics - never print actual keys
 const diagnostics = {

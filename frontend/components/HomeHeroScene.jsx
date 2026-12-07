@@ -42,13 +42,13 @@ function Wheel({ position }) {
 function FleetVehicle({ scrollProgressRef }) {
   const vehicleRef = useRef(null);
 
-  useFrame(({ clock }) => {
+  useFrame(() => {
     const vehicle = vehicleRef.current;
     if (!vehicle) return;
 
     const progress = scrollProgressRef.current;
     vehicle.position.x = -1.2 + progress * 4.4;
-    vehicle.position.y = Math.sin(clock.elapsedTime * 1.4) * 0.045;
+    vehicle.position.y = 0;
     vehicle.rotation.y = -0.045 + progress * 0.08;
   });
 
@@ -99,17 +99,9 @@ function RouteLine({ points, color, opacity = 0.72, radius = 0.045 }) {
   );
 }
 
-function RouteBeacon({ position, phase = 0 }) {
-  const beaconRef = useRef(null);
-
-  useFrame(({ clock }) => {
-    if (!beaconRef.current) return;
-    const pulse = 0.85 + Math.sin(clock.elapsedTime * 2.1 + phase) * 0.15;
-    beaconRef.current.scale.setScalar(pulse);
-  });
-
+function RouteBeacon({ position }) {
   return (
-    <mesh ref={beaconRef} position={position}>
+    <mesh position={position}>
       <sphereGeometry args={[0.22, 12, 12]} />
       <meshBasicMaterial color="#d9481e" />
     </mesh>
@@ -172,8 +164,8 @@ export default function HomeHeroScene({ scrollProgressRef, active, reducedMotion
       <TelemetryGrid />
       <RouteLine points={primaryRoute} color="#d9481e" />
       <RouteLine points={secondaryRoute} color="#9c9991" opacity={0.5} radius={0.025} />
-      <RouteBeacon position={[-11, -1.95, 2.5]} phase={0.4} />
-      <RouteBeacon position={[11, -1.95, -2.2]} phase={1.8} />
+      <RouteBeacon position={[-11, -1.95, 2.5]} />
+      <RouteBeacon position={[11, -1.95, -2.2]} />
       <FleetVehicle scrollProgressRef={scrollProgressRef} />
     </Canvas>
   );

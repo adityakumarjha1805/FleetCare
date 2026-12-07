@@ -136,10 +136,11 @@ const geminiModel =
   configuredGeminiModel === 'gemini-2.5-flash'
     ? 'gemini-3.5-flash'
     : configuredGeminiModel;
-const geminiTimeoutMs = optionalPositiveInteger('GEMINI_TIMEOUT_MS', 15000);
+const geminiTimeoutMs = optionalPositiveInteger('GEMINI_TIMEOUT_MS', 5000);
 const openRouterApiKey = process.env.OPENROUTER_API_KEY?.trim() || null;
 const openRouterModel =
   process.env.OPENROUTER_MODEL?.trim() || 'google/gemini-3.5-flash';
+const openRouterTimeoutMs = optionalPositiveInteger('OPENROUTER_TIMEOUT_MS', 30000);
 
 function isAllowedFrontendOrigin(origin) {
   return !origin || allowedFrontendOrigins.has(origin);
@@ -161,4 +162,5 @@ module.exports = Object.freeze({
   geminiTimeoutMs,
   openRouterApiKey,
   openRouterModel,
+  openRouterTimeoutMs,
 });

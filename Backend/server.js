@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { logDiagnosticConfig } = require('./diagnostics/verifyTimeoutConfig');
 
 async function startServer() {
   const config = require('./config/env');
@@ -6,6 +7,8 @@ async function startServer() {
   const { connectToDatabase } = require('./config/database');
 
   await connectToDatabase();
+
+  logDiagnosticConfig();
 
   return new Promise((resolve, reject) => {
     const server = app.listen(config.port);

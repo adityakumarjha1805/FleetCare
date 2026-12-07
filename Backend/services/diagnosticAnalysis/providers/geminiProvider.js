@@ -113,7 +113,7 @@ function runWithAbortableTimeout(run, timeoutMs, externalSignal) {
 function createGeminiProvider({
   apiKey,
   model = 'gemini-3.5-flash',
-  timeoutMs = 15000,
+  timeoutMs = 5000,
   maxRetries = 1,
   clientFactory = (key) => new GoogleGenAI({ apiKey: key }),
   logger = console,

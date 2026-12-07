@@ -31,7 +31,7 @@ function createFallbackOrchestrator({
   fallbackProvider = null,
   primaryModel = config.geminiModel,
   fallbackModel = config.openRouterModel,
-  timeoutMs = config.geminiTimeoutMs,
+  timeoutMs = 5000,
   logger = console,
 }) {
   return Object.freeze({
@@ -232,6 +232,7 @@ function createDiagnosticAnalysisService(
       ? createOpenRouterProvider({
           apiKey: config.openRouterApiKey,
           model: config.openRouterModel,
+          timeoutMs: config.openRouterTimeoutMs,
           logger,
         })
       : null;
@@ -241,7 +242,7 @@ function createDiagnosticAnalysisService(
       fallbackProvider: openRouter,
       primaryModel: config.geminiModel,
       fallbackModel: config.openRouterModel,
-      timeoutMs: config.geminiTimeoutMs,
+      timeoutMs: 5000,
       logger,
     });
   }
@@ -264,6 +265,6 @@ module.exports = {
     model: config.diagnosticAiProvider === 'gemini' ? config.geminiModel : null,
     fallbackConfigured: Boolean(config.openRouterApiKey),
     fallbackProvider: config.openRouterApiKey ? 'openrouter' : null,
-    timeoutMs: config.geminiTimeoutMs,
+    timeoutMs: 5000,
   },
 };

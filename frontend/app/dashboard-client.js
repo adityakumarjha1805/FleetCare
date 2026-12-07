@@ -137,13 +137,10 @@ export default function Home() {
     diagnostics: "",
     maintenance: "",
   });
-  const [reloadVersion, setReloadVersion] = useState(0);
-  const { user } = useAuthSession();
-
-  function retryDashboardLoad() {
+  const retryDashboardLoad = () => {
     setIsLoading(true);
-    setReloadVersion((version) => version + 1);
-  }
+  };
+  const { user } = useAuthSession();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -197,7 +194,7 @@ export default function Home() {
     loadDashboardData();
 
     return () => controller.abort();
-  }, [reloadVersion]);
+  }, []);
 
   const healthCounts = useMemo(() => {
     if (!vehicles) return null;

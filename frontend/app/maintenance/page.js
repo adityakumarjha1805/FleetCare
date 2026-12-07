@@ -5,7 +5,11 @@ export const instant = false;
 export const metadata = {
   title: "Maintenance | Telfay",
   description:
-    "Track upcoming, overdue, and completed vehicle maintenance records.",
+    "Track and manage vehicle maintenance schedules, overdue service, and completed service records for your fleet.",
+  robots: {
+    index: false,
+    follow: false,
+  },
 };
 
 export default function MaintenancePage() {

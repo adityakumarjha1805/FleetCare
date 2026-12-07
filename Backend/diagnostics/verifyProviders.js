@@ -1,6 +1,6 @@
-const config = require('./config/env');
-const { createGeminiProvider } = require('./services/diagnosticAnalysis/providers/geminiProvider');
-const { createOpenRouterProvider } = require('./services/diagnosticAnalysis/providers/openRouterProvider');
+const config = require('../config/env');
+const { createGeminiProvider } = require('../services/diagnosticAnalysis/providers/geminiProvider');
+const { createOpenRouterProvider } = require('../services/diagnosticAnalysis/providers/openRouterProvider');
 
 // Safe diagnostics - never print actual keys
 const diagnostics = {

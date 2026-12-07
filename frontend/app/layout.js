@@ -13,14 +13,28 @@ const jetBrainsMono = JetBrains_Mono({
 });
 
 export const metadata = {
-  title: "Fleet Dashboard | Telfay",
-  description: "Manage fleet maintenance and vehicle diagnostics with Telfay.",
-  icons: {
-    icon: [
-      { url: "/icon.png", sizes: "512x512", type: "image/png" },
-      { url: "/favicon.ico", sizes: "16x16", type: "image/x-icon" },
-    ],
-    apple: [{ url: "/apple-icon.png", sizes: "180x180", type: "image/png" }],
+  metadataBase: new URL("https://telfay.vercel.app"),
+  title: {
+    template: "%s | Telfay",
+    default: "Fleet Management Software",
+  },
+  description: "Telfay - Fleet management software for vehicle diagnostics, maintenance tracking, and fleet monitoring.",
+  openGraph: {
+    title: "Telfay - Fleet Management Software",
+    description: "Fleet management software for vehicle diagnostics, maintenance tracking, and fleet monitoring.",
+    url: "https://telfay.vercel.app",
+    siteName: "Telfay",
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Telfay - Fleet Management Software",
+    description: "Fleet management software for vehicle diagnostics, maintenance tracking, and fleet monitoring.",
+    creator: "@telfay",
+  },
+  robots: {
+    index: true,
+    follow: true,
   },
 };
 

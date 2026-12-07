@@ -5,7 +5,11 @@ export const instant = false;
 export const metadata = {
   title: "Diagnostics | Telfay",
   description:
-    "Review vehicle diagnostic trouble codes and manage sample fleet fault records.",
+    "Review and manage vehicle diagnostic records, fault codes, and analysis results for your fleet.",
+  robots: {
+    index: false,
+    follow: false,
+  },
 };
 
 export default function DiagnosticsPage() {

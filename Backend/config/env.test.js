@@ -1,5 +1,5 @@
 const { expect } = require('chai');
-const config = require('../Backend/config/env');
+const config = require('./env');
 
 describe('Backend Configuration Environment', function () {
   // Ensure dotenv loads before config-dependent modules

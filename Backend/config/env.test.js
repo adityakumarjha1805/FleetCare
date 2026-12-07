@@ -24,8 +24,8 @@ describe('Backend Configuration Environment', function () {
     expect(config.diagnosticAiProvider).to.be.oneOf(['gemini', 'mock']);
   });
 
-  it('should have geminiTimeoutMs set to 15000', function () {
-    expect(config.geminiTimeoutMs).to.equal(15000);
+  it('should have geminiTimeoutMs set to 5000', function () {
+    expect(config.geminiTimeoutMs).to.equal(5000);
   });
 
   it('should have openRouterModel configured', function () {
@@ -36,7 +36,7 @@ describe('Backend Configuration Environment', function () {
     expect(config.providerStatus).to.be.an('object');
     expect(config.providerStatus.provider).to.be.oneOf(['gemini', 'mock']);
     expect(config.providerStatus.configured).to.be.a('boolean');
-    expect(config.providerStatus.timeoutMs).to.equal(15000);
+    expect(config.providerStatus.timeoutMs).to.equal(5000);
     expect(config.providerStatus.fallbackConfigured).to.be.a('boolean');
     expect(config.providerStatus.fallbackProvider).to.be.a('string' || null);
   });

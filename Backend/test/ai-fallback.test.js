@@ -349,7 +349,7 @@ test('race condition guard prevents duplicate OpenRouter calls when Gemini rejec
   assert.equal(result.summary, 'Single fallback response');
 });
 
-test('env config defaults GEMINI_TIMEOUT_MS to 15000 and OPENROUTER_MODEL to google/gemini-3.5-flash', () => {
+test('env config defaults GEMINI_TIMEOUT_MS to 5000 and OPENROUTER_MODEL to google/gemini-3.5-flash', () => {
   const result = spawnSync(
     process.execPath,
     [
@@ -373,7 +373,7 @@ test('env config defaults GEMINI_TIMEOUT_MS to 15000 and OPENROUTER_MODEL to goo
   );
   assert.equal(result.status, 0, result.stderr);
   const parsed = JSON.parse(result.stdout.trim().split(/\r?\n/).pop());
-  assert.equal(parsed.timeout, 15000);
+  assert.equal(parsed.timeout, 5000);
   assert.equal(parsed.model, 'google/gemini-3.5-flash');
   assert.equal(parsed.hasKey, false);
 });
@@ -1021,7 +1021,7 @@ test('env config loads successfully with GEMINI_API_KEY and DIAGNOSTIC_AI_PROVID
   assert.equal(parsed.hasGeminiKey, true);
   assert.equal(parsed.hasOpenRouterKey, true);
   assert.equal(parsed.model, 'gemini-3.5-flash');
-  assert.equal(parsed.timeout, 15000);
+  assert.equal(parsed.timeout, 5000);
 });
 
 test('env config defaults to mock provider when no AI keys are configured', () => {
@@ -1092,4 +1092,286 @@ test('.env.example does not contain real API keys', () => {
   assert.equal(geminiValue.length, 0, 'GEMINI_API_KEY must be empty in .env.example');
   assert.equal(openRouterValue.length, 0, 'OPENROUTER_API_KEY must be empty in .env.example');
   assert.ok(content.includes('OPENROUTER_MODEL=nvidia/nemotron-3.5-lightning:free'), '.env.example must specify the free OpenRouter model');
+});
+
+test('OpenRouter HTTP 200 with valid JSON completion returns diagnosis', async () => {
+  const logger = createMemoryLogger();
+  const openRouter = createOpenRouterProvider({
+    apiKey: 'or-key',
+    model: 'nvidia/nemotron-3.5-lightning:free',
+    logger,
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      headers: { get: () => 'application/json' },
+      text: async () => JSON.stringify({
+        id: 'chatcmpl-test',
+        model: 'nvidia/nemotron-3.5-lightning:free',
+        choices: [
+          {
+            index: 0,
+            message: { role: 'assistant', content: validJsonPayload('Valid completion') },
+            finish_reason: 'stop',
+          },
+        ],
+        usage: { prompt_tokens: 50, completion_tokens: 25 },
+      }),
+    }),
+  });
+
+  const result = await openRouter.analyze(richDiagnosticContext, { requestId: 'req-valid-completion' });
+  assert.equal(result.provider, 'openrouter');
+  assert.equal(result.model, 'nvidia/nemotron-3.5-lightning:free');
+  assert.equal(result.summary, 'Valid completion');
+});
+
+test('OpenRouter HTTP 200 with empty body throws AI_EMPTY_RESPONSE', async () => {
+  const logger = createMemoryLogger();
+  const openRouter = createOpenRouterProvider({
+    apiKey: 'or-key',
+    model: 'nvidia/nemotron-3.5-lightning:free',
+    logger,
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      headers: { get: () => 'application/json' },
+      text: async () => '',
+    }),
+  });
+
+  await assert.rejects(
+    openRouter.analyze(richDiagnosticContext, { requestId: 'req-empty-body' }),
+    (error) =>
+      error instanceof DiagnosticProviderError &&
+      error.statusCode === 502 &&
+      error.code === 'AI_EMPTY_RESPONSE',
+  );
+});
+
+test('OpenRouter HTTP 200 with malformed JSON throws AI_INVALID_RESPONSE', async () => {
+  const logger = createMemoryLogger();
+  const openRouter = createOpenRouterProvider({
+    apiKey: 'or-key',
+    model: 'nvidia/nemotron-3.5-lightning:free',
+    logger,
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      headers: { get: () => 'application/json' },
+      text: async () => 'not valid json',
+    }),
+  });
+
+  await assert.rejects(
+    openRouter.analyze(richDiagnosticContext, { requestId: 'req-malformed-json' }),
+    (error) =>
+      error instanceof DiagnosticProviderError &&
+      error.statusCode === 502 &&
+      error.code === 'AI_INVALID_RESPONSE',
+  );
+});
+
+test('OpenRouter HTTP 401 authentication failure throws AI_PROVIDER_ERROR', async () => {
+  const logger = createMemoryLogger();
+  const openRouter = createOpenRouterProvider({
+    apiKey: 'or-key',
+    model: 'nvidia/nemotron-3.5-lightning:free',
+    logger,
+    fetchImpl: async () => ({
+      ok: false,
+      status: 401,
+      headers: { get: () => 'application/json' },
+      text: async () => JSON.stringify({ error: { message: 'Invalid API key', type: 'authentication_error', code: 'invalid_api_key' } }),
+    }),
+  });
+
+  await assert.rejects(
+    openRouter.analyze(richDiagnosticContext, { requestId: 'req-401' }),
+    (error) =>
+      error instanceof DiagnosticProviderError &&
+      error.statusCode === 401 &&
+      error.code === 'AI_PROVIDER_ERROR',
+  );
+});
+
+test('OpenRouter HTTP 429 rate limit throws AI_RATE_LIMITED', async () => {
+  const logger = createMemoryLogger();
+  const openRouter = createOpenRouterProvider({
+    apiKey: 'or-key',
+    model: 'nvidia/nemotron-3.5-lightning:free',
+    logger,
+    fetchImpl: async () => ({
+      ok: false,
+      status: 429,
+      headers: { get: () => 'application/json' },
+      text: async () => JSON.stringify({ error: { message: 'Rate limit exceeded', type: 'rate_limit_error', code: 'rate_limit' } }),
+    }),
+  });
+
+  await assert.rejects(
+    openRouter.analyze(richDiagnosticContext, { requestId: 'req-429' }),
+    (error) =>
+      error instanceof DiagnosticProviderError &&
+      error.statusCode === 429 &&
+      error.code === 'AI_RATE_LIMITED',
+  );
+});
+
+test('OpenRouter HTTP 5xx provider failure throws AI_PROVIDER_ERROR', async () => {
+  const logger = createMemoryLogger();
+  const openRouter = createOpenRouterProvider({
+    apiKey: 'or-key',
+    model: 'nvidia/nemotron-3.5-lightning:free',
+    logger,
+    fetchImpl: async () => ({
+      ok: false,
+      status: 503,
+      headers: { get: () => 'application/json' },
+      text: async () => JSON.stringify({ error: { message: 'Service unavailable', type: 'server_error', code: 'server_error' } }),
+    }),
+  });
+
+  await assert.rejects(
+    openRouter.analyze(richDiagnosticContext, { requestId: 'req-5xx' }),
+    (error) =>
+      error instanceof DiagnosticProviderError &&
+      error.statusCode === 503 &&
+      error.code === 'AI_PROVIDER_ERROR',
+  );
+});
+
+test('OpenRouter valid response with empty content throws AI_EMPTY_RESPONSE', async () => {
+  const logger = createMemoryLogger();
+  const openRouter = createOpenRouterProvider({
+    apiKey: 'or-key',
+    model: 'nvidia/nemotron-3.5-lightning:free',
+    logger,
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      headers: { get: () => 'application/json' },
+      text: async () => JSON.stringify({
+        choices: [{ message: { content: '' }, finish_reason: 'stop' }],
+      }),
+    }),
+  });
+
+  await assert.rejects(
+    openRouter.analyze(richDiagnosticContext, { requestId: 'req-empty-content' }),
+    (error) =>
+      error instanceof DiagnosticProviderError &&
+      error.statusCode === 502 &&
+      error.code === 'AI_EMPTY_RESPONSE',
+  );
+});
+
+test('OpenRouter timeout triggers AI_PROVIDER_TIMEOUT', async () => {
+  const logger = createMemoryLogger();
+  let abortCalled = false;
+  const openRouter = createOpenRouterProvider({
+    apiKey: 'or-key',
+    model: 'nvidia/nemotron-3.5-lightning:free',
+    timeoutMs: 50,
+    logger,
+    fetchImpl: async (_, options) => {
+      options.signal.addEventListener('abort', () => { abortCalled = true; }, { once: true });
+      await new Promise((resolve, reject) => {
+        options.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
+        setTimeout(resolve, 200);
+      });
+      return { ok: true, status: 200, headers: { get: () => 'application/json' }, text: async () => '{}' };
+    },
+  });
+
+  await assert.rejects(
+    openRouter.analyze(richDiagnosticContext, { requestId: 'req-openrouter-timeout' }),
+    (error) =>
+      error instanceof DiagnosticProviderError &&
+      error.statusCode === 504 &&
+      error.code === 'AI_PROVIDER_TIMEOUT',
+  );
+  assert.equal(abortCalled, true);
+});
+
+test('OpenRouter abort signal from external source triggers AI_PROVIDER_TIMEOUT', async () => {
+  const logger = createMemoryLogger();
+  const externalController = new AbortController();
+  const openRouter = createOpenRouterProvider({
+    apiKey: 'or-key',
+    model: 'nvidia/nemotron-3.5-lightning:free',
+    timeoutMs: 30000,
+    logger,
+    fetchImpl: async (_, options) => {
+      await new Promise((resolve, reject) => {
+        options.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
+        setTimeout(resolve, 200);
+      });
+      return { ok: true, status: 200, headers: { get: () => 'application/json' }, text: async () => JSON.stringify({ choices: [{ message: { content: validJsonPayload('test') }, finish_reason: 'stop' }] }) };
+    },
+  });
+
+  externalController.abort();
+  await assert.rejects(
+    openRouter.analyze(richDiagnosticContext, { requestId: 'req-external-abort', signal: externalController.signal }),
+    (error) =>
+      error instanceof DiagnosticProviderError &&
+      error.statusCode === 504 &&
+      error.code === 'AI_PROVIDER_TIMEOUT',
+  );
+});
+
+test('Gemini timeout and OpenRouter timeout are independent', async () => {
+  const logger = createMemoryLogger();
+  let geminiAborted = false;
+
+  const gemini = createGeminiProvider({
+    apiKey: 'gem-key',
+    model: 'gemini-3.5-flash',
+    timeoutMs: 50,
+    maxRetries: 0,
+    logger,
+    clientFactory: () => ({
+      models: {
+        generateContent: ({ config }) =>
+          new Promise((resolve, reject) => {
+            config.abortSignal.addEventListener('abort', () => { geminiAborted = true; reject(new DOMException('Aborted', 'AbortError')); }, { once: true });
+            setTimeout(() => resolve({ text: validJsonPayload('Late Gemini') }), 200);
+          }),
+      },
+    }),
+  });
+
+  let openRouterAborted = false;
+  const openRouter = createOpenRouterProvider({
+    apiKey: 'or-key',
+    model: 'nvidia/nemotron-3.5-lightning:free',
+    timeoutMs: 50,
+    logger,
+    fetchImpl: async (_, options) => {
+      options.signal.addEventListener('abort', () => { openRouterAborted = true; }, { once: true });
+      await new Promise((resolve, reject) => {
+        options.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
+        setTimeout(resolve, 200);
+      });
+      return { ok: true, status: 200, headers: { get: () => 'application/json' }, text: async () => JSON.stringify({ choices: [{ message: { content: validJsonPayload('Nemotron') }, finish_reason: 'stop' }] }) };
+    },
+  });
+
+  const service = createDiagnosticAnalysisService(gemini, {
+    fallbackProvider: openRouter,
+    primaryModel: 'gemini-3.5-flash',
+    fallbackModel: 'nvidia/nemotron-3.5-lightning:free',
+    timeoutMs: 40,
+    logger,
+  });
+
+  await assert.rejects(
+    service.analyze(richDiagnosticContext, { requestId: 'req-both-timeout' }),
+    (error) =>
+      error instanceof DiagnosticProviderError &&
+      error.statusCode === 503 &&
+      error.code === 'AI_ALL_PROVIDERS_FAILED',
+  );
+  assert.equal(geminiAborted, true);
+  assert.equal(openRouterAborted, true);
 });

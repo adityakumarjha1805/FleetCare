@@ -88,9 +88,21 @@ function createOpenRouterProvider({
 
         let responseText;
         try {
-          responseText = typeof response.text === 'function' ? await response.text() : null;
-        } catch {
-          responseText = null;
+          if (typeof response.text === 'function') {
+            responseText = await response.text();
+          } else if (typeof response.json === 'function') {
+            const payloadFromJson = await response.json();
+            responseText = JSON.stringify(payloadFromJson);
+          } else {
+            responseText = null;
+          }
+        } catch (readError) {
+          logProviderError(logger, readError, { apiKey, model, requestId });
+          throw new DiagnosticProviderError(
+            'Failed to read OpenRouter response body',
+            502,
+            'AI_INVALID_RESPONSE',
+          );
         }
 
         let payload;
@@ -102,16 +114,13 @@ function createOpenRouterProvider({
           responseBodyByteLength = responseText ? Buffer.byteLength(responseText, 'utf8') : 0;
           try {
             payload = isResponseBodyEmpty ? null : JSON.parse(responseText);
-          } catch {
-            payload = null;
-          }
-        } else {
-          try {
-            payload = await response.json();
-            responseBodyByteLength = payload ? Buffer.byteLength(JSON.stringify(payload), 'utf8') : 0;
-            isResponseBodyEmpty = !payload;
-          } catch {
-            payload = null;
+          } catch (parseError) {
+            logProviderError(logger, parseError, { apiKey, model, requestId });
+            throw new DiagnosticProviderError(
+              'OpenRouter returned malformed JSON',
+              502,
+              'AI_INVALID_RESPONSE',
+            );
           }
         }
 
@@ -154,21 +163,20 @@ function createOpenRouterProvider({
         );
 
         if (payload?.error) {
-          const providerError = new Error(
+          const status = payload.error.status_code || payload.error.http_status || response.status;
+          throw new DiagnosticProviderError(
             payload.error.message || `OpenRouter provider error: ${payload.error.type || 'unknown'}`,
+            status,
+            status === 429 ? 'AI_RATE_LIMITED' : 'AI_PROVIDER_ERROR',
           );
-          providerError.status = payload.error.status_code || payload.error.http_status || response.status;
-          providerError.code = payload.error.code || response.status;
-          throw providerError;
         }
 
         if (!response.ok) {
-          const upstreamError = new Error(
+          throw new DiagnosticProviderError(
             payload?.error?.message || `OpenRouter HTTP ${response.status}`,
+            response.status,
+            response.status === 429 ? 'AI_RATE_LIMITED' : 'AI_PROVIDER_ERROR',
           );
-          upstreamError.status = response.status;
-          upstreamError.code = payload?.error?.code || response.status;
-          throw upstreamError;
         }
 
         if (topLevelKeys.length === 0) {
@@ -263,7 +271,13 @@ function createOpenRouterProvider({
           throw error;
         }
         logProviderError(logger, error, { apiKey, model, requestId });
-        if (timedOut || error?.name === 'AbortError') {
+        const isTimeout =
+          timedOut ||
+          error?.name === 'AbortError' ||
+          error?.reason?.message?.includes('timed out') ||
+          error?.message?.includes('timed out') ||
+          error?.message?.includes('aborted');
+        if (isTimeout) {
           throw new DiagnosticProviderError(
             'OpenRouter request timed out',
             504,

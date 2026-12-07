@@ -131,23 +131,26 @@ export default function Home() {
   const [vehicles, setVehicles] = useState(null);
   const [diagnostics, setDiagnostics] = useState(null);
   const [maintenance, setMaintenance] = useState(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [loadErrors, setLoadErrors] = useState({
-    vehicles: "",
-    diagnostics: "",
-    maintenance: "",
-  });
-  const retryDashboardLoad = () => {
-    setIsLoading(true);
-  };
+  const [isVehiclesLoading, setIsVehiclesLoading] = useState(true);
+  const [isDiagnosticsLoading, setIsDiagnosticsLoading] = useState(true);
+  const [isMaintenanceLoading, setIsMaintenanceLoading] = useState(true);
+  const [vehiclesError, setVehiclesError] = useState("");
+  const [diagnosticsError, setDiagnosticsError] = useState("");
+  const [maintenanceError, setMaintenanceError] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
+  const retryDashboardLoad = () => setReloadKey((key) => key + 1);
   const { user } = useAuthSession();
 
   useEffect(() => {
     const controller = new AbortController();
 
     async function loadDashboardData() {
-      setIsLoading(true);
-      setLoadErrors({ vehicles: "", diagnostics: "", maintenance: "" });
+      setIsVehiclesLoading(true);
+      setIsDiagnosticsLoading(true);
+      setIsMaintenanceLoading(true);
+      setVehiclesError("");
+      setDiagnosticsError("");
+      setMaintenanceError("");
 
       const results = await Promise.allSettled([
         fetchVehicles({ signal: controller.signal }),
@@ -171,30 +174,33 @@ export default function Home() {
           ? maintenanceResult.value
           : null,
       );
-      setLoadErrors({
-        vehicles:
-          vehicleResult.status === "rejected"
-            ? vehicleResult.reason?.message ||
+      setVehiclesError(
+        vehicleResult.status === "rejected"
+          ? vehicleResult.reason?.message ||
               "Unable to load your saved vehicles."
-            : "",
-        diagnostics:
-          diagnosticResult.status === "rejected"
-            ? diagnosticResult.reason?.message ||
+          : "",
+      );
+      setDiagnosticsError(
+        diagnosticResult.status === "rejected"
+          ? diagnosticResult.reason?.message ||
               "Unable to load diagnostic records."
-            : "",
-        maintenance:
-          maintenanceResult.status === "rejected"
-            ? maintenanceResult.reason?.message ||
+          : "",
+      );
+      setMaintenanceError(
+        maintenanceResult.status === "rejected"
+          ? maintenanceResult.reason?.message ||
               "Unable to load maintenance records."
-            : "",
-      });
-      setIsLoading(false);
+          : "",
+      );
+      setIsVehiclesLoading(false);
+      setIsDiagnosticsLoading(false);
+      setIsMaintenanceLoading(false);
     }
 
     loadDashboardData();
 
     return () => controller.abort();
-  }, []);
+  }, [reloadKey]);
 
   const healthCounts = useMemo(() => {
     if (!vehicles) return null;
@@ -266,9 +272,9 @@ export default function Home() {
           </Link>
         </section>
 
-        {loadErrors.vehicles && (
+        {vehiclesError && (
           <div className="dashboard-load-error" role="alert">
-            <p>{loadErrors.vehicles}</p>
+            <p>{vehiclesError}</p>
             <button
               className="text-action"
               type="button"
@@ -284,7 +290,7 @@ export default function Home() {
             <h2 id="overview-title">Fleet overview</h2>
           </div>
           <div className="overview-grid">
-            {isLoading ? (
+            {isVehiclesLoading ? (
               <div className="dashboard-skeleton-status" role="status" aria-label="Loading fleet overview">
                 <span className="sr-only">Loading fleet overview…</span>
                 <SkeletonCards count={4} />
@@ -315,9 +321,9 @@ export default function Home() {
                   View diagnostics
                 </Link>
               </div>
-              {loadErrors.diagnostics ? (
+              {diagnosticsError ? (
                 <div className="dashboard-load-error" role="alert">
-                  <p>{loadErrors.diagnostics}</p>
+                  <p>{diagnosticsError}</p>
                   <button
                     className="text-action"
                     type="button"
@@ -326,7 +332,7 @@ export default function Home() {
                     Try again
                   </button>
                 </div>
-              ) : isLoading || diagnostics === null ? (
+              ) : isDiagnosticsLoading || diagnostics === null ? (
                 <div className="dashboard-skeleton-status" role="status" aria-label="Loading diagnostic activity">
                   <span className="sr-only">Loading diagnostic activity…</span>
                   <SkeletonRows count={3} />
@@ -386,9 +392,9 @@ export default function Home() {
                   View schedule
                 </Link>
               </div>
-              {loadErrors.maintenance ? (
+              {maintenanceError ? (
                 <div className="dashboard-load-error" role="alert">
-                  <p>{loadErrors.maintenance}</p>
+                  <p>{maintenanceError}</p>
                   <button
                     className="text-action"
                     type="button"
@@ -397,7 +403,7 @@ export default function Home() {
                     Try again
                   </button>
                 </div>
-              ) : isLoading || maintenance === null ? (
+              ) : isMaintenanceLoading || maintenance === null ? (
                 <div className="dashboard-skeleton-status" role="status" aria-label="Loading upcoming maintenance">
                   <span className="sr-only">Loading upcoming maintenance…</span>
                   <SkeletonRows count={3} />
@@ -453,7 +459,7 @@ export default function Home() {
                     ? "Fleet health data is unavailable."
                     : totalVehicles === 0
                       ? "No vehicles are available to assess."
-                    : `Fleet health distribution: ${healthCounts.healthy} healthy, ${healthCounts.attention} needing attention, ${healthCounts.critical} critical out of ${totalVehicles} vehicles.`
+                      : `Fleet health distribution: ${healthCounts.healthy} healthy, ${healthCounts.attention} needing attention, ${healthCounts.critical} critical out of ${totalVehicles} vehicles.`
                 }
               >
                 {totalVehicles > 0 &&

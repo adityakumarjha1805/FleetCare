@@ -163,6 +163,9 @@ router.post('/register', registrationRateLimiter, async (req, res, next) => {
 });
 
 router.post('/login', loginRateLimiter, async (req, res, next) => {
+  const loginStart = Date.now();
+  const requestId = req.headers['x-request-id'] || String(loginStart);
+
   if (
     !isRecord(req.body) ||
     typeof req.body.email !== 'string' ||
@@ -180,10 +183,16 @@ router.post('/login', loginRateLimiter, async (req, res, next) => {
     return invalidCredentials(res);
   }
 
+  let mongoMs = 0;
+  let bcryptMs = 0;
+  let jwtMs = 0;
+
   try {
     const user = await User.findOne({ email }).select('+password');
+    mongoMs = Date.now() - loginStart;
     const passwordMatches =
       user && (await bcrypt.compare(req.body.password, user.password));
+    bcryptMs = Date.now() - loginStart - mongoMs;
 
     if (
       !passwordMatches ||
@@ -192,7 +201,25 @@ router.post('/login', loginRateLimiter, async (req, res, next) => {
       return invalidCredentials(res);
     }
 
-    res.cookie(AUTH_COOKIE_NAME, issueJwt(user), AUTH_COOKIE_OPTIONS);
+    const token = issueJwt(user);
+    jwtMs = Date.now() - loginStart - mongoMs - bcryptMs;
+
+    res.cookie(AUTH_COOKIE_NAME, token, AUTH_COOKIE_OPTIONS);
+    const totalMs = Date.now() - loginStart;
+
+    console.log(
+      JSON.stringify({
+        event: 'auth_login_complete',
+        requestId,
+        stage: 'login',
+        mongoMs,
+        bcryptMs,
+        jwtMs,
+        totalMs,
+        hasAccount: Boolean(user),
+      }),
+    );
+
     return res.json({
       success: true,
       data: {

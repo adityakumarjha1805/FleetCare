@@ -90,11 +90,21 @@ export function getAuthErrorMessage(error) {
 }
 
 export async function loginUser({ email, password }) {
+  const start = Date.now();
   const data = await requestAuth("login", { email, password });
   const user = assertUser(data?.user);
   // Populate session cache so the immediate post-login navigation skips /api/auth/me.
   cachedUser = user;
   cachedUserAt = Date.now();
+  const totalMs = Date.now() - start;
+  console.log(
+    JSON.stringify({
+      event: 'frontend_login_complete',
+      stage: 'login',
+      totalMs,
+      role: user.role,
+    }),
+  );
   window.dispatchEvent(
     new CustomEvent("fleetcare:session-authenticated", { detail: { user } }),
   );
@@ -120,6 +130,7 @@ export async function completeOnboarding() {
 }
 
 export function fetchCurrentUser() {
+  const start = Date.now();
   if (typeof window === "undefined") {
     return Promise.reject(
       new ApiError("Authentication is required.", 401, "UNAUTHORIZED"),
@@ -129,6 +140,14 @@ export function fetchCurrentUser() {
   // Return cached session if still fresh (avoids repeated /api/auth/me hits).
   const now = Date.now();
   if (cachedUser && now - cachedUserAt < SESSION_CACHE_TTL_MS) {
+    console.log(
+      JSON.stringify({
+        event: 'frontend_session_cached',
+        stage: 'session',
+        totalMs: Date.now() - start,
+        cacheHit: true,
+      }),
+    );
     return Promise.resolve(cachedUser);
   }
 
@@ -177,6 +196,15 @@ export function fetchCurrentUser() {
     const user = assertUser(payload.data?.user);
     cachedUser = user;
     cachedUserAt = Date.now();
+    const totalMs = Date.now() - start;
+    console.log(
+      JSON.stringify({
+        event: 'frontend_session_fetched',
+        stage: 'session',
+        totalMs,
+        cacheHit: false,
+      }),
+    );
     return user;
   })();
 

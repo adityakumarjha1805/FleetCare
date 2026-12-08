@@ -62,6 +62,11 @@ function buildReqUser(user) {
 }
 
 async function authenticate(req, res, next) {
+  const authStart = Date.now();
+  const requestId = req.headers['x-request-id'] || String(authStart);
+  let cacheHit = false;
+  let mongoMs = 0;
+
   const authorization = req.get('authorization');
   const match = authorization && authorization.match(/^Bearer\s+(\S+)$/i);
   let token;
@@ -107,7 +112,27 @@ async function authenticate(req, res, next) {
   const now = Date.now();
 
   try {
+    // Serve from in-memory cache when fresh, avoiding a MongoDB round-trip
+    // on every protected navigation after the user has already been validated.
+    const cached = userCache.get(userId);
+    if (cached && cached.expiresAt > now) {
+      cacheHit = true;
+      req.user = cached.user;
+      const totalMs = Date.now() - authStart;
+      console.log(
+        JSON.stringify({
+          event: 'auth_session_cached',
+          requestId,
+          cacheHit: true,
+          totalMs,
+        }),
+      );
+      return next();
+    }
+
+    const mongoStart = Date.now();
     const user = await User.findById(userId);
+    mongoMs = Date.now() - mongoStart;
     if (!user || ['suspended', 'deleted'].includes(user.accountStatus)) {
       return unauthorized(res, 'Invalid or expired authentication token');
     }
@@ -115,6 +140,17 @@ async function authenticate(req, res, next) {
     // Cache the validated user (overwriting any stale cache entry).
     req.user = buildReqUser(user);
     userCache.set(userId, { user: req.user, expiresAt: now + USER_CACHE_TTL_MS });
+
+    const totalMs = Date.now() - authStart;
+    console.log(
+      JSON.stringify({
+        event: 'auth_session_validated',
+        requestId,
+        cacheHit: false,
+        mongoMs,
+        totalMs,
+      }),
+    );
     next();
   } catch (error) {
     next(error);

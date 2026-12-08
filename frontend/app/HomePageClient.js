@@ -80,20 +80,20 @@ function FleetMapIllustration() {
         </pattern>
       </defs>
       <rect width="800" height="260" fill="url(#map-dots)" />
-      <path className="new-map-route" d="M92 218 700 74" stroke="#d9481e" strokeWidth="3" strokeDasharray="7 7" fill="none" />
-      <path d="M140 230 640 122M180 54 650 194M240 240 530 106" stroke="#d0cdc5" strokeWidth="1.5" fill="none" />
-      <circle cx="244" cy="182" r="5" fill="#d9481e" />
-      <circle cx="566" cy="108" r="5" fill="#d9481e" />
+      <path className="new-map-route" d="M92 218 700 74" stroke="#00376C" strokeWidth="3" strokeDasharray="7 7" fill="none" />
+      <path d="M140 230 640 122M180 54 650 194M240 240 530 106" stroke="#C3C6D1" strokeWidth="1.5" fill="none" />
+      <circle cx="244" cy="182" r="5" fill="#D99B16" />
+      <circle cx="566" cy="108" r="5" fill="#D99B16" />
       <g className="new-map-truck" transform="translate(330 95)">
         <path d="M0 30h126l31 26 12 30H0z" fill="#1d1d1b" />
         <path d="M126 31v25h29z" fill="#f2f1ed" />
-        <path d="M0 69h163v9H0z" fill="#d9481e" />
+        <path d="M0 69h163v9H0z" fill="#00376C" />
         <path d="M0 85h171l-7 12H0z" fill="#1d1d1b" />
-        <path d="M117 25h13v6h-13z" fill="#d9481e" />
+        <path d="M117 25h13v6h-13z" fill="#D99B16" />
         <circle cx="38" cy="101" r="14" fill="#1d1d1b" />
-        <circle cx="38" cy="101" r="7" fill="#f7f7f5" />
+        <circle cx="38" cy="101" r="7" fill="#F9F9FE" />
         <circle cx="139" cy="101" r="14" fill="#1d1d1b" />
-        <circle cx="139" cy="101" r="7" fill="#f7f7f5" />
+        <circle cx="139" cy="101" r="7" fill="#F9F9FE" />
       </g>
     </svg>
   );
@@ -577,9 +577,9 @@ export default function HomePageClient() {
     <main className="telfay-new-home" ref={pageRef}>
       <header className="new-topbar">
         <nav className="new-nav" aria-label="Primary navigation">
-          <Link href="/" className="new-brand" aria-label="telfay homepage">
+          <Link href="/" className="new-brand" aria-label="Telfay homepage">
             <BrandMark />
-            <span className="new-brand-wordmark"><b>tel</b><i>fay</i></span>
+            <span className="new-brand-wordmark">Telfay</span>
           </Link>
           <div className="new-nav-links">
             <a href="#features">Features</a>
@@ -808,7 +808,7 @@ export default function HomePageClient() {
       </section>
 
       <footer className="new-footer">
-        <div><Link href="/" className="new-brand"><BrandMark small /><span className="new-brand-wordmark"><b>tel</b><i>fay</i></span></Link><p>Clearer fleet operations, all in one place.</p><span>© <code>2026</code> Telfay. All rights reserved.</span></div>
+        <div><Link href="/" className="new-brand" aria-label="Telfay home"><BrandMark small /><span className="new-brand-wordmark">Telfay</span></Link><p>Clearer fleet operations, all in one place.</p><span>© <code>2026</code> Telfay. All rights reserved.</span></div>
       </footer>
     </main>
   );

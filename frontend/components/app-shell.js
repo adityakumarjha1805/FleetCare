@@ -294,14 +294,13 @@ export default function AppShell({
   const pathname = usePathname();
   const router = useRouter();
   const { user } = useAuthSession();
-  const [isCollapsed, setIsCollapsed] = useState(false);
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
   const mobileToggleRef = useRef(null);
-  const desktopToggleRef = useRef(null);
+  const brandRef = useRef(null);
   const firstNavigationLinkRef = useRef(null);
-  const sidebarRef = useRef(null);
+  const navigationRef = useRef(null);
   const wasMobileNavOpenRef = useRef(false);
 
   useEffect(() => {
@@ -321,7 +320,7 @@ export default function AppShell({
       if (wasMobileNavOpenRef.current) {
         wasMobileNavOpenRef.current = false;
         const focusTarget = window.matchMedia("(min-width: 761px)").matches
-          ? desktopToggleRef.current
+          ? brandRef.current
           : mobileToggleRef.current;
         focusTarget?.focus();
       }
@@ -339,7 +338,7 @@ export default function AppShell({
       }
 
       if (event.key === "Tab") {
-        const focusableElements = sidebarRef.current?.querySelectorAll(
+        const focusableElements = navigationRef.current?.querySelectorAll(
           'a[href], button:not([disabled])',
         );
         const visibleElements = Array.from(focusableElements ?? []).filter(
@@ -351,14 +350,14 @@ export default function AppShell({
         if (
           event.shiftKey &&
           (document.activeElement === firstElement ||
-            !sidebarRef.current?.contains(document.activeElement))
+            !navigationRef.current?.contains(document.activeElement))
         ) {
           event.preventDefault();
           lastElement?.focus();
         } else if (
           !event.shiftKey &&
           (document.activeElement === lastElement ||
-            !sidebarRef.current?.contains(document.activeElement))
+            !navigationRef.current?.contains(document.activeElement))
         ) {
           event.preventDefault();
           firstElement?.focus();
@@ -389,9 +388,7 @@ export default function AppShell({
   }
 
   return (
-    <div
-      className={`app-shell${isCollapsed ? " sidebar-collapsed" : ""}${isMobileNavOpen ? " mobile-nav-open" : ""}`}
-    >
+    <div className={`app-shell${isMobileNavOpen ? " mobile-nav-open" : ""}`}>
       <a
         className="skip-link"
         href="#main-content"
@@ -401,29 +398,83 @@ export default function AppShell({
         Skip to content
       </a>
 
-      <aside
-        className="sidebar"
-        id="primary-navigation"
-        ref={sidebarRef}
+      <header className="app-header">
+        <div className="app-header-main">
+          <Link
+            className="brand"
+            href="/dashboard"
+            ref={brandRef}
+            aria-label="Telfay home"
+            onClick={onNavigate}
+          >
+            <BrandMark />
+            <span className="brand-name new-brand-wordmark">Telfay</span>
+          </Link>
+          <div className="app-header-context" aria-live="polite">
+            <span>Fleet workspace</span>
+            <strong>{title}</strong>
+          </div>
+          <div className="app-header-actions">
+            <span className="workspace-label">
+              {user?.role === "admin"
+                ? "Platform admin"
+                : "Fleet operations workspace"}
+            </span>
+            <NotificationCenter />
+            {logoutError && (
+              <span className="logout-error" role="alert">
+                {logoutError}
+              </span>
+            )}
+            <button
+              className="logout-button"
+              onClick={handleLogout}
+              disabled={isLoggingOut}
+              type="button"
+            >
+              {isLoggingOut ? "Signing out…" : "Sign out"}
+            </button>
+            <button
+              className="icon-button mobile-toggle"
+              type="button"
+              ref={mobileToggleRef}
+              aria-label={isMobileNavOpen ? "Close navigation menu" : "Open navigation menu"}
+              aria-controls="primary-navigation"
+              aria-expanded={isMobileNavOpen}
+              onClick={() => setIsMobileNavOpen((open) => !open)}
+            >
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                {isMobileNavOpen ? (
+                  <path
+                    d="m6 6 12 12M18 6 6 18"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                  />
+                ) : (
+                  <path
+                    d="M4 6.5h16M4 12h16M4 17.5h16"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                  />
+                )}
+              </svg>
+            </button>
+          </div>
+        </div>
+        <nav
+          className="app-navigation"
+          id="primary-navigation"
+          ref={navigationRef}
         role={isMobileNavOpen ? "dialog" : undefined}
         aria-modal={isMobileNavOpen ? true : undefined}
         aria-label={
           isMobileNavOpen ? "Primary navigation menu" : "Telfay navigation"
         }
       >
-        <div className="sidebar-header">
-          <Link
-            className="brand"
-            href="/dashboard"
-            aria-label="Telfay home"
-            onClick={onNavigate}
-          >
-            <BrandMark />
-            <span className="brand-name new-brand-wordmark">
-              <b>tel</b>
-              <i>fay</i>
-            </span>
-          </Link>
+        <div className="app-navigation-heading">
+          <span>Workspace</span>
           <button
             className="sidebar-close"
             type="button"
@@ -440,9 +491,7 @@ export default function AppShell({
             </svg>
           </button>
         </div>
-
-        <p className="sidebar-label">WORKSPACE</p>
-        <nav className="primary-nav" aria-label="Primary navigation">
+        <div className="primary-nav">
           {navigationItems
             .filter(
               (item) =>
@@ -467,20 +516,15 @@ export default function AppShell({
                 setIsMobileNavOpen(false);
                 onNavigate?.();
               }}
-              title={isCollapsed ? item.label : undefined}
               ref={index === 0 ? firstNavigationLinkRef : undefined}
             >
               <NavigationIcon name={item.icon} />
               <span className="nav-label">{item.label}</span>
             </Link>
             ))}
-        </nav>
-
-        <div className="sidebar-footer">
-          <span className="sidebar-footer-mark" aria-hidden="true" />
-          <span className="sidebar-footer-text">Fleet operations workspace</span>
         </div>
-      </aside>
+        </nav>
+      </header>
 
       {isMobileNavOpen && (
         <button
@@ -493,78 +537,6 @@ export default function AppShell({
       )}
 
       <div className="workspace" inert={isMobileNavOpen}>
-        <header className="topbar">
-          <div className="topbar-start">
-            <button
-              className="icon-button desktop-toggle"
-              type="button"
-              ref={desktopToggleRef}
-              aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-              aria-controls="primary-navigation"
-              aria-expanded={!isCollapsed}
-              onClick={() => setIsCollapsed((collapsed) => !collapsed)}
-            >
-              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <rect
-                  x="3.5"
-                  y="4.5"
-                  width="17"
-                  height="15"
-                  rx="2"
-                  stroke="currentColor"
-                  strokeWidth="1.7"
-                />
-                <path
-                  d="M9 5v14m4-10h4m-4 4h4"
-                  stroke="currentColor"
-                  strokeWidth="1.7"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </button>
-            <button
-              className="icon-button mobile-toggle"
-              type="button"
-              ref={mobileToggleRef}
-              aria-label="Open navigation menu"
-              aria-controls="primary-navigation"
-              aria-expanded={isMobileNavOpen}
-              onClick={() => setIsMobileNavOpen(true)}
-            >
-              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path
-                  d="M4 6.5h16M4 12h16M4 17.5h16"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </button>
-            <span className="topbar-context">{title}</span>
-          </div>
-          <div className="topbar-end">
-            <span className="workspace-label">
-              {user?.role === "admin"
-                ? "Platform admin"
-                : "Fleet operations workspace"}
-            </span>
-            <NotificationCenter />
-            {logoutError && (
-              <span className="logout-error" role="alert">
-                {logoutError}
-              </span>
-            )}
-            <button
-              className="logout-button"
-              onClick={handleLogout}
-              disabled={isLoggingOut}
-              type="button"
-            >
-              {isLoggingOut ? "Signing out…" : "Sign out"}
-            </button>
-          </div>
-        </header>
-
         <main className="main-content" id="main-content" tabIndex="-1">
           <div className="page-container">
             {showPageHeading && <h1 className="page-heading">{title}</h1>}

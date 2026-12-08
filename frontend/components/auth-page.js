@@ -206,10 +206,7 @@ export default function AuthPage({ mode }) {
       <section className="auth-card" aria-labelledby="auth-title">
         <Link className="auth-brand" href="/" aria-label="Telfay">
           <span className="auth-brand-mark" aria-hidden="true" />
-          <span className="new-brand-wordmark">
-            <b>tel</b>
-            <i>fay</i>
-          </span>
+          <span className="new-brand-wordmark">Telfay</span>
         </Link>
 
         <div className="auth-heading">

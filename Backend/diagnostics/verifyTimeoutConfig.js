@@ -1,7 +1,7 @@
 const config = require('../config/env');
 
 function logDiagnosticConfig(logger = console) {
-  const effectiveTimeoutMs = 5000;
+  const effectiveTimeoutMs = config.geminiTimeoutMs;
 
   if (typeof logger?.info === 'function') {
     logger.info(JSON.stringify({

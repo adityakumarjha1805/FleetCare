@@ -31,7 +31,7 @@ function createFallbackOrchestrator({
   fallbackProvider = null,
   primaryModel = config.geminiModel,
   fallbackModel = config.openRouterModel,
-  timeoutMs = 5000,
+  timeoutMs = 15000,
   logger = console,
 }) {
   return Object.freeze({
@@ -270,6 +270,6 @@ module.exports = {
     model: config.diagnosticAiProvider === 'gemini' ? config.geminiModel : null,
     fallbackConfigured: Boolean(config.openRouterApiKey),
     fallbackProvider: config.openRouterApiKey ? 'openrouter' : null,
-    timeoutMs: 5000,
+    timeoutMs: 15000,
   },
 };

@@ -178,6 +178,7 @@ export default function HomePageClient() {
   const [railProgress, setRailProgress] = useState(0);
   const [heroProgress, setHeroProgress] = useState(0);
   const [isDesktop, setIsDesktop] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(
     () => typeof window !== "undefined"
       && window.matchMedia("(prefers-reduced-motion: reduce)").matches,
@@ -211,6 +212,18 @@ export default function HomePageClient() {
       reducedMotionQuery.removeEventListener("change", updatePreferences);
     };
   }, []);
+
+  // Close mobile menu when resizing to desktop breakpoint.
+  useEffect(() => {
+    if (!mobileMenuOpen) return undefined;
+    const handleResize = () => {
+      if (window.innerWidth >= 768) {
+        setMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, [mobileMenuOpen]);
 
   useEffect(() => {
     const hero = heroSectionRef.current;
@@ -586,10 +599,58 @@ export default function HomePageClient() {
             <a href="#workflow-story">How it works</a>
           </div>
           <div className="new-nav-actions">
+            <button
+              type="button"
+              className="new-mobile-menu-toggle"
+              aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+              aria-expanded={mobileMenuOpen}
+              onClick={() => setMobileMenuOpen((open) => !open)}
+            >
+              <span className="new-mobile-menu-bar" />
+              <span className="new-mobile-menu-bar" />
+              <span className="new-mobile-menu-bar" />
+            </button>
             <Link href="/login" className="new-signin">Sign In</Link>
             <Link href="/signup" className="new-primary new-primary-small">Get Started <span>→</span></Link>
           </div>
         </nav>
+
+        {mobileMenuOpen && (
+          <div
+            className="new-mobile-menu-overlay"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+        )}
+        {mobileMenuOpen && (
+          <div className={`new-mobile-menu-drawer open`} role="navigation" aria-label="Mobile navigation">
+            <button
+              type="button"
+              className="new-mobile-menu-close"
+              aria-label="Close menu"
+              onClick={() => setMobileMenuOpen(false)}
+            >
+              <span className="new-mobile-menu-close-bar" />
+              <span className="new-mobile-menu-close-bar" />
+            </button>
+            <div className="new-mobile-menu-links">
+              <Link href="/" className="new-mobile-menu-link" onClick={() => setMobileMenuOpen(false)}>
+                Home
+              </Link>
+              <Link href="#features" className="new-mobile-menu-link" onClick={() => setMobileMenuOpen(false)}>
+                Features
+              </Link>
+              <Link href="#story" className="new-mobile-menu-link" onClick={() => setMobileMenuOpen(false)}>
+                How it works
+              </Link>
+              <Link href="/login" className="new-mobile-menu-link new-mobile-menu-signin" onClick={() => setMobileMenuOpen(false)}>
+                Sign In
+              </Link>
+              <Link href="/signup" className="new-mobile-menu-link new-mobile-menu-primary" onClick={() => setMobileMenuOpen(false)}>
+                Get Started →
+              </Link>
+            </div>
+          </div>
+        )}
       </header>
       <div className="new-scroll-progress" aria-hidden="true">
         <span ref={scrollProgressRef} />

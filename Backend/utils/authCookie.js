@@ -6,7 +6,7 @@ const AUTH_COOKIE_OPTIONS = Object.freeze({
   secure: config.authCookieSecure,
   sameSite: config.authCookieSameSite,
   path: '/api',
-  maxAge: 60 * 60 * 1000,
+  maxAge: 3 * 24 * 60 * 60 * 1000, // 3 days
 });
 const AUTH_COOKIE_CLEAR_OPTIONS = Object.freeze({
   httpOnly: AUTH_COOKIE_OPTIONS.httpOnly,

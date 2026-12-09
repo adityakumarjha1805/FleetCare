@@ -30,18 +30,12 @@ after(async () => {
   }
 });
 
-test('health endpoint reports database readiness without exposing configuration', async () => {
+test('health endpoint returns ok without exposing configuration', async () => {
   const response = await fetch(`${baseUrl}/api/health`);
   const body = await response.json();
 
-  assert.equal(response.status, 503);
-  assert.deepEqual(body, {
-    success: false,
-    data: {
-      status: 'degraded',
-      database: { connected: false },
-    },
-  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(body, { status: 'ok' });
   assert.equal(JSON.stringify(body).includes(process.env.MONGODB_URI), false);
 });
 

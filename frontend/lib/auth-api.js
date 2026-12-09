@@ -3,7 +3,7 @@ import { ApiError, clearResponseCache, getApiBaseUrl, setCachedUserId } from "./
 let currentUserRequest;
 
 // In-memory session cache to avoid repeated /api/auth/me calls during navigation.
-// The session is short-lived (JWT is 1h) so a 5-minute cache is safe and
+// The session is persistent (JWT is 3d) so a 5-minute cache is safe and
 // eliminates redundant session checks on normal navigation.
 const SESSION_CACHE_TTL_MS = 5 * 60 * 1000;
 let cachedUser = null;
@@ -223,16 +223,30 @@ export function getCachedUserId() {
   return cachedUser?.id || null;
 }
 
+export function clearSessionCache() {
+  cachedUser = null;
+  cachedUserAt = 0;
+  setCachedUserId(null);
+}
+
 export async function logoutUser() {
+  let backendError = null;
   try {
     await requestAuth("logout");
   } catch (error) {
     if (error.status === 401) {
       window.dispatchEvent(new Event("fleetcare:unauthorized"));
+    } else {
+      backendError = error;
     }
-    throw error;
   }
+
+  // Always clear local authentication state, even if backend logout fails.
   clearSessionCache();
   clearResponseCache();
   window.dispatchEvent(new Event("fleetcare:session-ended"));
+
+  if (backendError) {
+    throw backendError;
+  }
 }

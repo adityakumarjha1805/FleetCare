@@ -83,7 +83,7 @@ function issueJwt(user) {
       subject: user._id.toString(),
       issuer: 'fleetcare-api',
       audience: 'fleetcare-client',
-      expiresIn: '1h',
+      expiresIn: '3d',
     },
   );
 }

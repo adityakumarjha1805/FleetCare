@@ -23,10 +23,21 @@ const inflightRequests = new Map();
 // data on repeated navigation between pages (e.g., leaving and returning to
 // the dashboard). 30 seconds keeps data fresh while cutting redundant calls.
 const RESPONSE_CACHE_TTL_MS = 30 * 1000;
-const responseCache = new Map(); // key => { data, expiresAt }
+const responseCache = new Map(); // key => { data, expiresAt, userId }
 
 function getRequestKey(path, { method = "GET" } = {}) {
   return `${method}:${path}`;
+}
+
+// Current authenticated user ID for cache isolation. Set by auth-api.js on login/logout.
+let currentUserId = null;
+
+export function setCachedUserId(userId) {
+  currentUserId = userId;
+}
+
+export function getCachedUserId() {
+  return currentUserId;
 }
 
 export function getApiBaseUrl() {
@@ -73,10 +84,15 @@ export async function apiRequest(path, { method = "GET", body, signal } = {}) {
     const key = getRequestKey(path, { method });
     const now = Date.now();
 
-    // Return cached response if still fresh.
+    // Return cached response if still fresh AND belongs to the same user.
     const cached = responseCache.get(key);
-    if (cached && cached.expiresAt > now) {
+    if (cached && cached.expiresAt > now && cached.userId === currentUserId) {
       return cached.data;
+    }
+
+    // Clear stale cache if user changed.
+    if (cached && cached.userId !== currentUserId) {
+      responseCache.delete(key);
     }
 
     // Deduplicate concurrent GET requests for the same path.
@@ -86,7 +102,7 @@ export async function apiRequest(path, { method = "GET", body, signal } = {}) {
     const request = (async () => {
       try {
         const data = await performApiRequest(path, { method, body, signal });
-        responseCache.set(key, { data, expiresAt: now + RESPONSE_CACHE_TTL_MS });
+        responseCache.set(key, { data, expiresAt: now + RESPONSE_CACHE_TTL_MS, userId: currentUserId });
         return data;
       } finally {
         inflightRequests.delete(key);
@@ -107,6 +123,7 @@ export async function apiRequest(path, { method = "GET", body, signal } = {}) {
 export function clearResponseCache() {
   responseCache.clear();
   inflightRequests.clear();
+  currentUserId = null;
 }
 
 async function performApiRequest(path, { method = "GET", body, signal } = {}) {

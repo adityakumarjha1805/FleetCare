@@ -130,11 +130,6 @@ router.post('/register', registrationRateLimiter, async (req, res, next) => {
   }
 
   try {
-    const existingUser = await User.findOne({ email }).select('_id');
-    if (existingUser) {
-      return emailAlreadyRegistered(res);
-    }
-
     const user = await User.create({
       name,
       email,
@@ -149,14 +144,7 @@ router.post('/register', registrationRateLimiter, async (req, res, next) => {
     });
   } catch (error) {
     if (isEmailDuplicateKey(error)) {
-      try {
-        const existingUser = await User.findOne({ email }).select('_id');
-        if (existingUser) {
-          return emailAlreadyRegistered(res);
-        }
-      } catch (lookupError) {
-        return next(lookupError);
-      }
+      return emailAlreadyRegistered(res);
     }
     return next(error);
   }
@@ -188,12 +176,13 @@ router.post('/login', loginRateLimiter, async (req, res, next) => {
   let jwtMs = 0;
 
   try {
+    const mongoStart = Date.now();
     const user = await User.findOne({ email }).select('+password');
-    mongoMs = Date.now() - loginStart;
+    mongoMs = Date.now() - mongoStart;
+    const bcryptStart = Date.now();
     const passwordMatches =
       user && (await bcrypt.compare(req.body.password, user.password));
-    bcryptMs = Date.now() - loginStart - mongoMs;
-
+    bcryptMs = Date.now() - bcryptStart;
     if (
       !passwordMatches ||
       ['suspended', 'deleted'].includes(user.accountStatus)
@@ -201,8 +190,9 @@ router.post('/login', loginRateLimiter, async (req, res, next) => {
       return invalidCredentials(res);
     }
 
+    const jwtStart = Date.now();
     const token = issueJwt(user);
-    jwtMs = Date.now() - loginStart - mongoMs - bcryptMs;
+    jwtMs = Date.now() - jwtStart;
 
     res.cookie(AUTH_COOKIE_NAME, token, AUTH_COOKIE_OPTIONS);
     const totalMs = Date.now() - loginStart;

@@ -1,6 +1,7 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const authenticate = require('../middleware/authenticate');
+const { clearUserCache } = require('../middleware/authenticate');
 const { authorize } = require('../middleware/authorize');
 const AdminAuditLog = require('../models/AdminAuditLog');
 const User = require('../models/User');
@@ -748,6 +749,7 @@ router.patch('/users/:id/role', async (req, res, next) => {
       return updated;
     });
     if (!user) return sendError(res, 404, 'USER_NOT_FOUND', 'User not found');
+    clearUserCache(req.params.id);
     return res.json({ success: true, data: { user: safeUser(user) } });
   } catch (error) {
     return next(error);
@@ -796,6 +798,7 @@ router.patch('/users/:id/status', async (req, res, next) => {
       return updated;
     });
     if (!user) return sendError(res, 404, 'USER_NOT_FOUND', 'User not found');
+    clearUserCache(req.params.id);
     return res.json({ success: true, data: { user: safeUser(user) } });
   } catch (error) {
     return next(error);
@@ -869,6 +872,7 @@ router.delete('/users/:id', async (req, res, next) => {
     if (result.hasRelatedRecords) {
       return sendError(res, 409, 'USER_HAS_RELATED_RECORDS', 'This account has related records and must be archived instead of permanently deleted', { relatedRecords: result.relatedRecords });
     }
+    clearUserCache(req.params.id);
     return res.json({ success: true, data: { deleted: true, mode: result.mode, relatedRecords: result.relatedRecords } });
   } catch (error) {
     return next(error);

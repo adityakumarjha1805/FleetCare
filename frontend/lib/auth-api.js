@@ -1,4 +1,4 @@
-import { ApiError, clearResponseCache, getApiBaseUrl } from "./api-client.js";
+import { ApiError, clearResponseCache, getApiBaseUrl, setCachedUserId } from "./api-client.js";
 
 let currentUserRequest;
 
@@ -96,6 +96,7 @@ export async function loginUser({ email, password }) {
   // Populate session cache so the immediate post-login navigation skips /api/auth/me.
   cachedUser = user;
   cachedUserAt = Date.now();
+  setCachedUserId(user.id);
   const totalMs = Date.now() - start;
   console.log(
     JSON.stringify({
@@ -196,6 +197,7 @@ export function fetchCurrentUser() {
     const user = assertUser(payload.data?.user);
     cachedUser = user;
     cachedUserAt = Date.now();
+    setCachedUserId(user.id);
     const totalMs = Date.now() - start;
     console.log(
       JSON.stringify({
@@ -217,9 +219,8 @@ export function fetchCurrentUser() {
 /**
  * Clear the cached session (called on logout or explicit session end).
  */
-export function clearSessionCache() {
-  cachedUser = null;
-  cachedUserAt = 0;
+export function getCachedUserId() {
+  return cachedUser?.id || null;
 }
 
 export async function logoutUser() {

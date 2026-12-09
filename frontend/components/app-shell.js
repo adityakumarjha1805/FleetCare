@@ -379,11 +379,12 @@ export default function AppShell({
     setLogoutError("");
     try {
       await logoutUser();
-      router.replace("/login");
     } catch (error) {
+      // Clear local state already happened in logoutUser; redirect anyway.
       setLogoutError(error.message || "Unable to sign out. Please try again.");
     } finally {
       setIsLoggingOut(false);
+      router.replace("/");
     }
   }
 

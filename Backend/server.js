@@ -6,18 +6,27 @@ async function startServer() {
   const app = require('./app');
   const { connectToDatabase } = require('./config/database');
 
-  await connectToDatabase();
-
-  logDiagnosticConfig();
-
-  return new Promise((resolve, reject) => {
-    const server = app.listen(config.port);
-    server.once('error', reject);
-    server.once('listening', () => {
+  // Start listening immediately so health checks pass during cold start.
+  const server = await new Promise((resolve, reject) => {
+    const listeningServer = app.listen(config.port);
+    listeningServer.once('error', reject);
+    listeningServer.once('listening', () => {
       console.log(`Telfay API listening on port ${config.port}`);
-      resolve(server);
+      resolve(listeningServer);
     });
   });
+
+  // Connect to MongoDB in the background (non-blocking).
+  connectToDatabase()
+    .then(() => {
+      logDiagnosticConfig();
+      console.log('Telfay database connected');
+    })
+    .catch((error) => {
+      console.error(`Telfay database connection failed: ${error.message}`);
+    });
+
+  return server;
 }
 
 if (require.main === module) {

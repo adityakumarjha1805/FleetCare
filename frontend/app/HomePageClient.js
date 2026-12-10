@@ -194,6 +194,8 @@ export default function HomePageClient() {
   const scrollProgressRef = useRef(null);
   const incidentCountRef = useRef(null);
   const lenisRef = useRef(null);
+  const mobileMenuRef = useRef(null);
+  const mobileMenuCloseRef = useRef(null);
 
   useEffect(() => {
     const desktopQuery = window.matchMedia("(min-width: 1024px)");
@@ -214,6 +216,48 @@ export default function HomePageClient() {
   }, []);
 
   // Close mobile menu when resizing to desktop breakpoint.
+  useEffect(() => {
+    if (!mobileMenuOpen) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    const previouslyFocused = document.activeElement;
+    document.body.style.overflow = "hidden";
+
+    const handleMenuKeyDown = (event) => {
+      if (event.key === "Escape") {
+        setMobileMenuOpen(false);
+        return;
+      }
+      if (event.key !== "Tab" || !mobileMenuRef.current) return;
+
+      const focusable = mobileMenuRef.current.querySelectorAll(
+        'a[href], button:not([disabled])',
+      );
+      const items = Array.from(focusable);
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    const focusMenu = window.requestAnimationFrame(() => {
+      mobileMenuCloseRef.current?.focus();
+    });
+    document.addEventListener("keydown", handleMenuKeyDown);
+
+    return () => {
+      window.cancelAnimationFrame(focusMenu);
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", handleMenuKeyDown);
+      previouslyFocused?.focus?.();
+    };
+  }, [mobileMenuOpen]);
+
   useEffect(() => {
     if (!mobileMenuOpen) return undefined;
     const handleResize = () => {
@@ -616,18 +660,28 @@ export default function HomePageClient() {
         </nav>
 
         {mobileMenuOpen && (
-          <div
+          <button
+            type="button"
             className="new-mobile-menu-overlay"
+            aria-label="Close navigation menu"
             onClick={() => setMobileMenuOpen(false)}
           />
         )}
         {mobileMenuOpen && (
-          <div className={`new-mobile-menu-drawer open`} role="navigation" aria-label="Mobile navigation">
+          <div
+            className="new-mobile-menu-drawer open"
+            data-mobile-menu
+            ref={mobileMenuRef}
+            role="dialog"
+            aria-label="Mobile navigation"
+            aria-modal="true"
+          >
             <button
               type="button"
               className="new-mobile-menu-close"
               aria-label="Close menu"
               onClick={() => setMobileMenuOpen(false)}
+              ref={mobileMenuCloseRef}
             >
               <span className="new-mobile-menu-close-bar" />
               <span className="new-mobile-menu-close-bar" />

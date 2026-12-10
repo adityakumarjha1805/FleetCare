@@ -1,4 +1,5 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const notFound = require('../middleware/notFound');
 const authRouter = require('./auth');
 const adminRouter = require('./admin');
@@ -14,6 +15,14 @@ const router = express.Router();
 
 router.get('/health', (req, res) => {
   res.status(200).json({ status: 'ok' });
+});
+
+router.get('/ready', (req, res) => {
+  const databaseConnected = mongoose.connection.readyState === 1;
+  res.status(databaseConnected ? 200 : 503).json({
+    status: databaseConnected ? 'ready' : 'not_ready',
+    database: { connected: databaseConnected },
+  });
 });
 
 router.use('/auth', authRouter);

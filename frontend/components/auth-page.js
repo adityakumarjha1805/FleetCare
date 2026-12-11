@@ -97,6 +97,7 @@ export default function AuthPage({ mode }) {
   const router = useRouter();
   const passwordInputRef = useRef(null);
   const confirmPasswordInputRef = useRef(null);
+  const isSubmittingRef = useRef(false);
   const [values, setValues] = useState({
     name: "",
     email: "",
@@ -152,8 +153,12 @@ export default function AuthPage({ mode }) {
 
   async function handleSubmit(event) {
     event.preventDefault();
+    // Prevent duplicate submissions (e.g., fast double-click before state update).
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
     const validationError = validate();
     if (validationError) {
+      isSubmittingRef.current = false;
       setError(validationError.message || "");
       if (validationError.field === "password") {
         if (isSignup) setPasswordSubmitAttempted(true);
@@ -197,6 +202,7 @@ export default function AuthPage({ mode }) {
           : getAuthErrorMessage(requestError),
       );
     } finally {
+      isSubmittingRef.current = false;
       setIsSubmitting(false);
     }
   }

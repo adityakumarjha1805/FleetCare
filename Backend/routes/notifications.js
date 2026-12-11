@@ -82,7 +82,7 @@ router.patch('/:id/read', async (req, res, next) => {
         recipient: req.user.id,
       },
       { $set: { read: true } },
-      { new: true },
+      { returnDocument: 'after' },
     );
     if (!notification) {
       return sendError(res, 404, 'NOT_FOUND', 'Notification not found');

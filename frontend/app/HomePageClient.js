@@ -917,6 +917,52 @@ export default function HomePageClient() {
         </div>
       </section>
 
+      <section className="new-workflow" aria-label="Maintenance workflow">
+        <div className="new-workflow-heading">
+          <div className="new-eyebrow">MAINTENANCE WORKFLOW</div>
+          <h2>From registration to resolution.</h2>
+          <p>A clear path from vehicle onboarding to completed service.</p>
+        </div>
+        <div className="new-workflow-steps">
+          <div className="new-workflow-step"><span className="new-workflow-number">01</span><h3>Vehicle Registration</h3><p>Add vehicles with VIN, plate, and fleet details.</p></div>
+          <div className="new-workflow-arrow" aria-hidden="true">→</div>
+          <div className="new-workflow-step"><span className="new-workflow-number">02</span><h3>Diagnostics</h3><p>Run AI-assisted diagnostics and capture DTC codes.</p></div>
+          <div className="new-workflow-arrow" aria-hidden="true">→</div>
+          <div className="new-workflow-step"><span className="new-workflow-number">03</span><h3>Maintenance Planning</h3><p>Schedule service and prepare parts.</p></div>
+          <div className="new-workflow-arrow" aria-hidden="true">→</div>
+          <div className="new-workflow-step"><span className="new-workflow-number">04</span><h3>Service Completion</h3><p>Complete work orders and seal audit logs.</p></div>
+        </div>
+      </section>
+
+      <section className="new-why" aria-label="Why choose Telfay">
+        <div className="new-why-heading">
+          <div className="new-eyebrow">WHY TELFAY</div>
+          <h2>Built for modern fleet operations.</h2>
+          <p>Everything your team needs to keep vehicles road-ready.</p>
+        </div>
+        <div className="new-why-grid">
+          <article className="new-why-card"><h3>Centralized Management</h3><p>One workspace for vehicles, diagnostics, maintenance, and parts.</p></article>
+          <article className="new-why-card"><h3>AI-Assisted Diagnostics</h3><p>Decode fault codes and prioritize repairs with AI insights.</p></article>
+          <article className="new-why-card"><h3>Maintenance Visibility</h3><p>Track every service event with full audit trails.</p></article>
+          <article className="new-why-card"><h3>Spare Parts Management</h3><p>Manage inventory and link parts to work orders.</p></article>
+          <article className="new-why-card"><h3>Data-Driven Decisions</h3><p>Use fleet metrics to reduce downtime and costs.</p></article>
+        </div>
+      </section>
+
+      <section className="new-faq" aria-label="Frequently asked questions">
+        <div className="new-faq-heading">
+          <div className="new-eyebrow">FAQ</div>
+          <h2>Frequently asked questions</h2>
+        </div>
+        <div className="new-faq-list">
+          <details className="new-faq-item"><summary>What is Telfay?</summary><p>Telfay is a fleet management platform for vehicle diagnostics, maintenance tracking, and parts inventory.</p></details>
+          <details className="new-faq-item"><summary>How do I get started?</summary><p>Create an account, register your vehicles, and start monitoring diagnostics.</p></details>
+          <details className="new-faq-item"><summary>Does Telfay support multiple users?</summary><p>Yes, with admin and user roles for team collaboration.</p></details>
+          <details className="new-faq-item"><summary>Is my data secure?</summary><p>Authentication uses HttpOnly JWT cookies with bcrypt password hashing.</p></details>
+          <details className="new-faq-item"><summary>Can I track spare parts?</summary><p>Yes, parts inventory and service request management are built in.</p></details>
+        </div>
+      </section>
+
       <section className="new-cta">
         <div><span>YOUR TELFAY WORKSPACE</span><h2>Bring your fleet into clearer view.</h2><p>Get started with Telfay and organize your operations in one place.</p></div>
         <div><Link href="/signup" className="new-primary">Get Started <span>→</span></Link><Link href="/login" className="new-cta-signin">Sign In</Link></div>

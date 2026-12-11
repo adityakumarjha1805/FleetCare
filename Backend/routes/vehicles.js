@@ -297,7 +297,7 @@ router.put('/:id', writeVehicleAccess, async (req, res, next) => {
     const vehicle = await Vehicle.findOneAndUpdate(
       withOrganizationFilter(req, { _id: req.params.id }),
       { $set: values },
-      { new: true, runValidators: true },
+      { returnDocument: 'after', runValidators: true },
     );
     if (!vehicle) {
       return notFound(res);

@@ -282,7 +282,7 @@ router.put('/:id', createRequestAccess, async (req, res, next) => {
           notes: values.notes,
         },
       },
-      { new: true, runValidators: true },
+      { returnDocument: 'after', runValidators: true },
     ).populate('vehicle', 'vehicleName registrationNumber');
     if (!record) return notFound(res);
     return res.json({
@@ -335,7 +335,7 @@ router.patch('/:id', transitionRequestAccess, async (req, res, next) => {
         status: current.status,
       }),
       { $set: { status: req.body.status } },
-      { new: true, runValidators: true },
+      { returnDocument: 'after', runValidators: true },
     ).populate('vehicle', 'vehicleName registrationNumber');
     if (!updated) {
       return sendError(

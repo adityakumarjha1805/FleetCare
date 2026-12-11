@@ -1,11 +1,7 @@
-import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import { JetBrains_Mono } from "next/font/google";
+import "@fontsource-variable/plus-jakarta-sans";
 import AuthGuard from "../components/auth-guard";
 import "./globals.css";
-
-const plusJakartaSans = Plus_Jakarta_Sans({
-  variable: "--font-jakarta",
-  subsets: ["latin"],
-});
 
 const jetBrainsMono = JetBrains_Mono({
   variable: "--font-jetbrains",
@@ -40,9 +36,10 @@ export const metadata = {
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en" className={`${plusJakartaSans.variable} ${jetBrainsMono.variable}`}>
+    <html lang="en" className={jetBrainsMono.variable}>
       <head>
         <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <style dangerouslySetInnerHTML={{ __html: ":root { --font-jakarta: 'Plus Jakarta Sans Variable'; }" }} />
       </head>
       <body>
         <AuthGuard>{children}</AuthGuard>

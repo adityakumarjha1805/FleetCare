@@ -350,7 +350,7 @@ router.patch('/members/:id', adminOnly, async (req, res, next) => {
     const member = await User.findOneAndUpdate(
       { _id: req.params.id, organization: req.organizationId },
       { $set: { role: req.body.role } },
-      { new: true, runValidators: true },
+      { returnDocument: 'after', runValidators: true },
     );
     if (!member) {
       return sendError(res, 404, 'MEMBER_NOT_FOUND', 'Member not found');

@@ -285,7 +285,7 @@ router.patch('/:id', maintenanceAccess, async (req, res, next) => {
         status: { $in: ['Upcoming', 'Overdue'] },
       }),
       { $set: { status: 'Completed', completedAt: new Date() } },
-      { new: true, runValidators: true },
+      { returnDocument: 'after', runValidators: true },
     ).populate('vehicle', 'vehicleName registrationNumber');
     if (!record) return notFound(res);
 

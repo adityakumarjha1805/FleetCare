@@ -13987,3 +13987,40 @@ textarea:focus {
     gap: 12px;
   }
 }
+/* Workflow section */
+.new-workflow { padding: 64px 24px; max-width: 1200px; margin: 0 auto; }
+.new-workflow-heading { text-align: center; margin-bottom: 40px; }
+.new-workflow-heading h2 { font-size: 28px; margin: 8px 0; }
+.new-workflow-heading p { color: var(--muted); }
+.new-workflow-steps { display: flex; align-items: center; justify-content: center; gap: 16px; flex-wrap: wrap; }
+.new-workflow-step { background: #fff; border: 1px solid #DFE2EE; border-radius: 8px; padding: 24px; max-width: 220px; text-align: center; }
+.new-workflow-number { display: inline-block; font-size: 12px; font-weight: 700; color: #00376C; margin-bottom: 8px; }
+.new-workflow-step h3 { font-size: 16px; margin: 0 0 8px; }
+.new-workflow-step p { font-size: 13px; color: var(--muted); margin: 0; }
+.new-workflow-arrow { font-size: 24px; color: #C3C6D1; }
+
+/* Why section */
+.new-why { padding: 64px 24px; max-width: 1200px; margin: 0 auto; }
+.new-why-heading { text-align: center; margin-bottom: 40px; }
+.new-why-heading h2 { font-size: 28px; margin: 8px 0; }
+.new-why-heading p { color: var(--muted); }
+.new-why-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+.new-why-card { background: #fff; border: 1px solid #DFE2EE; border-radius: 8px; padding: 24px; }
+.new-why-card h3 { font-size: 16px; margin: 0 0 8px; }
+.new-why-card p { font-size: 13px; color: var(--muted); margin: 0; }
+
+/* FAQ section */
+.new-faq { padding: 64px 24px; max-width: 800px; margin: 0 auto; }
+.new-faq-heading { text-align: center; margin-bottom: 40px; }
+.new-faq-heading h2 { font-size: 28px; margin: 8px 0; }
+.new-faq-list { display: flex; flex-direction: column; gap: 8px; }
+.new-faq-item { background: #fff; border: 1px solid #DFE2EE; border-radius: 8px; padding: 16px 20px; }
+.new-faq-item summary { font-weight: 600; cursor: pointer; list-style: none; }
+.new-faq-item summary::-webkit-details-marker { display: none; }
+.new-faq-item p { margin: 12px 0 0; color: var(--muted); font-size: 14px; }
+
+@media (max-width: 767px) {
+  .new-workflow-steps { flex-direction: column; }
+  .new-workflow-arrow { transform: rotate(90deg); }
+  .new-why-grid { grid-template-columns: 1fr; }
+}

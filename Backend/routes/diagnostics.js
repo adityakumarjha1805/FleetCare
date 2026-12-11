@@ -466,7 +466,7 @@ router.patch('/:id', manageDiagnosticAccess, async (req, res, next) => {
         status: 'Active',
       }),
       { $set: { status: 'Resolved' } },
-      { new: true, runValidators: true },
+      { returnDocument: 'after', runValidators: true },
     ).populate('vehicle', 'vehicleName registrationNumber');
     if (!record) {
       return notFound(res);

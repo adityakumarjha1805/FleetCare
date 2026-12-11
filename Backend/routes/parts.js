@@ -417,7 +417,7 @@ router.patch('/requests/:id', requestReviewAccess, async (req, res, next) => {
           reviewNotes: req.body.reviewNotes?.trim() || '',
         },
       },
-      { new: true, runValidators: true },
+      { returnDocument: 'after', runValidators: true },
     ).populate('vehicle', 'vehicleName registrationNumber');
     if (!updated) {
       return sendError(

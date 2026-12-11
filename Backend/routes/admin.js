@@ -513,7 +513,7 @@ router.patch('/parts/:id', async (req, res, next) => {
       const updated = await Part.findOneAndUpdate(
         { _id: req.params.id, isArchived: { $ne: true } },
         { $set: values },
-        { new: true, runValidators: true, session },
+        { returnDocument: 'after', runValidators: true, session },
       );
       await recordAdminAction(session, {
         administrator: req.user.id,
@@ -583,7 +583,7 @@ router.patch('/parts/:id/stock', async (req, res, next) => {
       }
 
       const updated = await Part.findOneAndUpdate(filter, update, {
-        new: true,
+        returnDocument: 'after',
         runValidators: true,
         session,
       });
@@ -638,7 +638,7 @@ router.delete('/parts/:id', async (req, res, next) => {
       const archived = await Part.findOneAndUpdate(
         { _id: req.params.id, isArchived: { $ne: true } },
         { $set: { isArchived: true, status: 'discontinued', availability: 'out_of_stock' } },
-        { new: true, runValidators: true, session },
+        { returnDocument: 'after', runValidators: true, session },
       );
       await recordAdminAction(session, {
         administrator: req.user.id,
@@ -727,7 +727,7 @@ router.patch('/users/:id/role', async (req, res, next) => {
       const updated = await User.findOneAndUpdate(
         { _id: current._id, role: current.role },
         { $set: { role: req.body.role } },
-        { new: true, runValidators: true, session },
+        { returnDocument: 'after', runValidators: true, session },
       );
       if (!updated) {
         const conflict = new Error('The user changed before this update could be applied');
@@ -776,7 +776,7 @@ router.patch('/users/:id/status', async (req, res, next) => {
       const updated = await User.findOneAndUpdate(
         { _id: current._id, accountStatus: current.accountStatus || 'active' },
         { $set: { accountStatus: req.body.status } },
-        { new: true, runValidators: true, session },
+        { returnDocument: 'after', runValidators: true, session },
       );
       if (!updated) {
         const conflict = new Error('The user changed before this update could be applied');

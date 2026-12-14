@@ -17,25 +17,53 @@ const router = express.Router();
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const crypto = require('crypto');
 
-// Resend SDK for primary email delivery; nodemailer kept as fallback.
-// Resend SDK v6+ initialization with API key from environment.
+// Resend SDK v6+ initialization.
+// Uses the Resend class exported by the resend package.
+// API key and sender from environment variables; never logged.
 let resend = null;
+let resendApiKeyPresent = false;
+let resendFromPresent = false;
+let resendClientInitialized = false;
+
 try {
-  // Support both old and new Resend API styles
-  const loadedResend = require('resend');
-  // Newer versions export Resend class; older may have different structure
-  if (loadedResend && loadedResend.emails) {
-    resend = loadedResend;
-    // Set API key from environment if available
-    if (process.env.RESEND_API_KEY) {
-      // Resend v2+ accepts API key via the send() call or environment
-      console.log(JSON.stringify({ event: 'resend_api_key_configured', hasKey: true }));
-    }
+  const { Resend } = require('resend');
+  const apiKey = process.env.RESEND_API_KEY?.trim();
+  const from = process.env.RESEND_FROM?.trim();
+
+  if (apiKey && from) {
+    resend = new Resend(apiKey);
+    resendApiKeyPresent = true;
+    resendFromPresent = true;
+    resendClientInitialized = true;
+
+    // Safe diagnostic: only confirm initialization, never log key values
+    console.log(JSON.stringify({
+      event: 'resend_diagnostics',
+      resendClientInitialized: true,
+      resendApiKeyPresent: true,
+      resendFromPresent: true,
+    }));
   } else {
-    console.warn('Resend SDK loaded but unexpected structure; falling back to SMTP.');
+    // Missing required config — Resend not initialized
+    console.log(JSON.stringify({
+      event: 'resend_diagnostics',
+      resendClientInitialized: false,
+      resendApiKeyPresent: !!apiKey,
+      resendFromPresent: !!from,
+      reason: 'missing_configuration',
+    }));
   }
 } catch (error) {
-  console.warn('Resend SDK could not be loaded; falling back to SMTP transport.', error.message);
+  // Resend module could not be loaded
+  console.warn('Resend SDK could not be loaded', error.message);
+  console.log(JSON.stringify({
+    event: 'resend_diagnostics',
+    resendClientInitialized: false,
+    resendApiKeyPresent: false,
+    resendFromPresent: false,
+    reason: 'resend_module_load_failed',
+    errorType: error.constructor?.name || 'unknown',
+  }));
 }
 
 const nodemailer = require('nodemailer');

@@ -1,0 +1,79 @@
+﻿Γùç injected env (16) from .env
+Γ£ö registration normalizes email, hashes password, creates one account, and issues no session (664.1385ms)
+Γ£ö registration rejects repeated normalized email without creating a duplicate (283.4029ms)
+Γ£ö registration handles an email unique-index race without creating a second account (2.6338ms)
+Γ£ö registration does not report unrelated unique-index conflicts as email duplicates (5.741ms)
+Γ£ö registration validates input before creating a user (61.537ms)
+{"event":"auth_login_complete","requestId":"1797228165411","stage":"login","mongoMs":0,"bcryptMs":269,"jwtMs":2,"totalMs":271,"hasAccount":true}
+{"event":"auth_session_validated","requestId":"1797228165697","cacheHit":false,"mongoMs":1,"totalMs":1}
+Γ£ö login accepts a legacy unverified account and issues a secure session cookie (586.5895ms)
+Γ£ö login rejects an incorrect password and unknown account with the same error (598.8927ms)
+Γ£ö OTP routes are removed (30.028ms)
+Γ£û request-reset returns sent:false when user does not exist (2.1288ms)
+{"event":"reset_email_failed","error":"Cannot read properties of undefined (reading 'send')"}
+{"event":"reset_email_failed","error":"transporter is not defined"}
+Γ£û request-reset enforces resend cooldown (327.7263ms)
+{"event":"reset_email_failed","error":"Cannot read properties of undefined (reading 'send')"}
+{"event":"reset_email_failed","error":"transporter is not defined"}
+Γ£û reset-password with valid OTP succeeds (311.5449ms)
+{"event":"reset_email_failed","error":"Cannot read properties of undefined (reading 'send')"}
+{"event":"reset_email_failed","error":"transporter is not defined"}
+Γ£û reset-password with valid OTP and correct credentials succeeds (313.919ms)
+{"event":"reset_email_failed","error":"Cannot read properties of undefined (reading 'send')"}
+{"event":"reset_email_failed","error":"transporter is not defined"}
+Γ£û frontend API contract: request-reset returns success with sent boolean (302.0707ms)
+Γ£ö invalid and expired JWTs are rejected (30.6066ms)
+{"event":"auth_login_complete","requestId":"1797228167916","stage":"login","mongoMs":1,"bcryptMs":270,"jwtMs":1,"totalMs":272,"hasAccount":true}
+{"event":"auth_session_validated","requestId":"1797228168214","cacheHit":false,"mongoMs":0,"totalMs":0}
+Γ£ö cookie-authenticated writes and logout enforce CSRF origin checks (630.017ms)
+Γä╣ tests 15
+Γä╣ suites 0
+Γä╣ pass 10
+Γä╣ fail 5
+Γä╣ cancelled 0
+Γä╣ skipped 0
+Γä╣ todo 0
+Γä╣ duration_ms 5126.8049
+
+Γ£û failing tests:
+
+test at test\auth.test.js:318:1
+Γ£û request-reset returns sent:false when user does not exist (2.1288ms)
+  TypeError: Cannot read properties of undefined (reading 'status')
+      at TestContext.<anonymous> (C:\Users\hp\Documents\FleetCare\Backend\test\auth.test.js:320:34)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7)
+
+test at test\auth.test.js:325:1
+Γ£û request-reset enforces resend cooldown (327.7263ms)
+  TypeError: Cannot read properties of undefined (reading 'status')
+      at TestContext.<anonymous> (C:\Users\hp\Documents\FleetCare\Backend\test\auth.test.js:338:34)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7)
+
+test at test\auth.test.js:344:1
+Γ£û reset-password with valid OTP succeeds (311.5449ms)
+  TypeError: Cannot read properties of undefined (reading 'status')
+      at TestContext.<anonymous> (C:\Users\hp\Documents\FleetCare\Backend\test\auth.test.js:367:28)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7)
+
+test at test\auth.test.js:372:1
+Γ£û reset-password with valid OTP and correct credentials succeeds (313.919ms)
+  TypeError: Cannot read properties of undefined (reading 'status')
+      at TestContext.<anonymous> (C:\Users\hp\Documents\FleetCare\Backend\test\auth.test.js:393:28)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7)
+
+test at test\auth.test.js:402:1
+Γ£û frontend API contract: request-reset returns success with sent boolean (302.0707ms)
+  TypeError: Cannot read properties of undefined (reading 'status')
+      at TestContext.<anonymous> (C:\Users\hp\Documents\FleetCare\Backend\test\auth.test.js:415:40)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7)
+

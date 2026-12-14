@@ -15,6 +15,109 @@ const {
 
 const router = express.Router();
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const crypto = require('crypto');
+
+const nodemailer = require('nodemailer');
+
+// Password reset OTP store (modular — replace with DB/Redis in production).
+// OTPs are stored hashed (SHA-256) with a 10-minute expiry and max 5 attempts.
+const resetOtpStore = new Map(); // email => { otpHash, expiresAt, attempts, lastSentAt }
+const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const OTP_MAX_ATTEMPTS = 5;
+const OTP_RESEND_COOLDOWN_MS = 60 * 1000; // 60 seconds
+
+function generateOtp() {
+  return String(Math.floor(100000 + Math.random() * 900000));
+}
+
+function hashOtp(otp) {
+  return crypto.createHash('sha256').update(otp).digest('hex');
+}
+
+function storeOtp(email, otp) {
+  resetOtpStore.set(email, {
+    otpHash: hashOtp(otp),
+    expiresAt: Date.now() + OTP_TTL_MS,
+    attempts: 0,
+    lastSentAt: Date.now(),
+  });
+}
+
+function verifyOtp(email, otp) {
+  const record = resetOtpStore.get(email);
+  if (!record) return false;
+  if (record.expiresAt < Date.now()) {
+    resetOtpStore.delete(email);
+    return false;
+  }
+  if (record.attempts >= OTP_MAX_ATTEMPTS) {
+    resetOtpStore.delete(email);
+    return false;
+  }
+  record.attempts += 1;
+  const incomingHash = hashOtp(otp);
+  const match = crypto.timingSafeEqual(
+    Buffer.from(record.otpHash, 'hex'),
+    Buffer.from(incomingHash, 'hex'),
+  );
+  if (!match) return false;
+  return true;
+}
+
+function consumeOtp(email) {
+  resetOtpStore.delete(email);
+}
+
+let mailTransporter = null;
+function getTransporter() {
+  if (!config.smtpEnabled) return null;
+  if (!mailTransporter) {
+    mailTransporter = nodemailer.createTransport({
+      host: config.smtpHost,
+      port: config.smtpPort,
+      secure: config.smtpPort === 465,
+      auth: { user: config.smtpUser, pass: config.smtpPass },
+    });
+    // Log SMTP config presence (never values) for diagnostics.
+    console.log(JSON.stringify({
+      event: 'smtp_configured',
+      hostPresent: Boolean(config.smtpHost),
+      port: config.smtpPort,
+      secure: config.smtpPort === 465,
+      userPresent: Boolean(config.smtpUser),
+      userIsFullEmail: config.smtpUser ? config.smtpUser.includes('@') : false,
+      passPresent: Boolean(config.smtpPass),
+      passLength: config.smtpPass ? config.smtpPass.length : 0,
+      fromPresent: Boolean(config.smtpFrom),
+    }));
+    mailTransporter.verify()
+      .then(() => console.log(JSON.stringify({ event: 'smtp_verified', ok: true })))
+      .catch((err) => console.log(JSON.stringify({ event: 'smtp_verified', ok: false, code: err.code || 'unknown', message: String(err.message).slice(0, 120) })));
+  }
+  return mailTransporter;
+}
+
+async function sendResetEmail(email, otp) {
+  const transporter = getTransporter();
+  if (!transporter) {
+    console.log(JSON.stringify({ event: 'reset_email_skipped', reason: 'smtp_not_configured' }));
+    return false;
+  }
+  try {
+    // Verify SMTP connection before sending (catches bad credentials early).
+    await transporter.verify();
+    await transporter.sendMail({
+      from: config.smtpFrom,
+      to: email,
+      subject: 'Telfay Password Reset Code',
+      text: `Your Telfay password reset code is: ${otp}\n\nThis code expires in 10 minutes. If you did not request this, please ignore this email.`,
+    });
+    return true;
+  } catch (error) {
+    console.error(JSON.stringify({ event: 'reset_email_failed', error: error.message }));
+    return false;
+  }
+}
 
 function invalidInput(res, message) {
   return res.status(400).json({
@@ -216,6 +319,90 @@ router.post('/login', loginRateLimiter, async (req, res, next) => {
         user: safeUser(user),
       },
     });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post('/check-email', loginRateLimiter, async (req, res, next) => {
+  if (!isRecord(req.body) || typeof req.body.email !== 'string') {
+    return invalidInput(res, 'Email is required');
+  }
+  const email = normalizeEmail(req.body.email);
+  if (!validEmail(email)) {
+    return invalidInput(res, 'Provide a valid email address');
+  }
+  try {
+    const user = await User.findOne({ email }).select('_id');
+    return res.json({ success: true, data: { exists: Boolean(user) } });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post('/request-reset', loginRateLimiter, async (req, res, next) => {
+  if (!isRecord(req.body) || typeof req.body.email !== 'string') {
+    return invalidInput(res, 'Email is required');
+  }
+  const email = normalizeEmail(req.body.email);
+  if (!validEmail(email)) {
+    return invalidInput(res, 'Provide a valid email address');
+  }
+  try {
+    const user = await User.findOne({ email }).select('_id');
+    if (!user) {
+      return res.json({ success: true, data: { sent: false } });
+    }
+    // Enforce resend cooldown.
+    const existing = resetOtpStore.get(email);
+    if (existing && Date.now() - existing.lastSentAt < OTP_RESEND_COOLDOWN_MS) {
+      return res.status(429).json({
+        success: false,
+        error: { code: 'OTP_COOLDOWN', message: 'Please wait before requesting another code.' },
+      });
+    }
+    const otp = generateOtp();
+    storeOtp(email, otp);
+    const delivered = await sendResetEmail(email, otp);
+    if (!delivered && config.smtpEnabled) {
+      return res.status(502).json({
+        success: false,
+        error: { code: 'EMAIL_DELIVERY_FAILED', message: 'Unable to send reset code. Please try again later.' },
+      });
+    }
+    return res.json({ success: true, data: { sent: delivered } });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post('/reset-password', loginRateLimiter, async (req, res, next) => {
+  if (!isRecord(req.body) || typeof req.body.email !== 'string' || typeof req.body.otp !== 'string' || typeof req.body.password !== 'string') {
+    return invalidInput(res, 'Email, otp, and password are required');
+  }
+  const email = normalizeEmail(req.body.email);
+  if (!validEmail(email) || !validPassword(req.body.password)) {
+    return invalidInput(res, 'Provide a valid email and password (8-72 UTF-8 bytes)');
+  }
+  if (!verifyOtp(email, req.body.otp)) {
+    return res.status(400).json({
+      success: false,
+      error: { code: 'INVALID_OTP', message: 'Invalid or expired reset code' },
+    });
+  }
+  try {
+    const user = await User.findOne({ email }).select('+password');
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'USER_NOT_FOUND', message: 'Account not found' },
+      });
+    }
+    user.password = req.body.password;
+    await user.save();
+    consumeOtp(email);
+    clearUserCache(user._id.toString());
+    return res.json({ success: true, data: { reset: true } });
   } catch (error) {
     return next(error);
   }

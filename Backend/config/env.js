@@ -142,6 +142,14 @@ const openRouterModel =
   process.env.OPENROUTER_MODEL?.trim() || 'google/gemini-3.5-flash';
 const openRouterTimeoutMs = optionalPositiveInteger('OPENROUTER_TIMEOUT_MS', 30000);
 
+// Email (SMTP) configuration for password reset OTP delivery.
+const smtpHost = process.env.SMTP_HOST?.trim() || null;
+const smtpPort = process.env.SMTP_PORT ? Number(process.env.SMTP_PORT) : 587;
+const smtpUser = process.env.SMTP_USER?.trim() || null;
+const smtpPass = process.env.SMTP_PASS?.trim() || null;
+const smtpFrom = process.env.SMTP_FROM?.trim() || 'no-reply@telfay.app';
+const smtpEnabled = Boolean(smtpHost && smtpUser && smtpPass);
+
 function isAllowedFrontendOrigin(origin) {
   return !origin || allowedFrontendOrigins.has(origin);
 }
@@ -163,4 +171,10 @@ module.exports = Object.freeze({
   openRouterApiKey,
   openRouterModel,
   openRouterTimeoutMs,
+  smtpHost,
+  smtpPort,
+  smtpUser,
+  smtpPass,
+  smtpFrom,
+  smtpEnabled,
 });

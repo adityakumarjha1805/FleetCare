@@ -392,6 +392,13 @@ export default function AuthPage({ mode }) {
               )}
             </div>
           )}
+          {!isSignup && (
+            <div style={{ textAlign: "right", marginTop: "4px" }}>
+              <Link href="/forgot-password" style={{ color: "#00376C", fontSize: "13px", textDecoration: "none" }}>
+                Forgot Password?
+              </Link>
+            </div>
+          )}
           <button
             className="auth-submit"
             disabled={isSubmitting}

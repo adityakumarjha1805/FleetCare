@@ -15,7 +15,7 @@ import { fetchCurrentUser } from "../lib/auth-api";
 import { getSafeReturnPath } from "../lib/safe-return-path";
 import RouteSkeleton from "./route-skeleton";
 
-const publicPaths = new Set(["/", "/login", "/signin", "/signup", "/register"]);
+const publicPaths = new Set(["/", "/login", "/signin", "/signup", "/register", "/forgot-password"]);
 const AuthSessionContext = createContext({ user: null });
 
 export function useAuthSession() {

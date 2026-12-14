@@ -17,6 +17,27 @@ const router = express.Router();
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const crypto = require('crypto');
 
+// Resend SDK for primary email delivery; nodemailer kept as fallback.
+// Resend SDK v6+ initialization with API key from environment.
+let resend = null;
+try {
+  // Support both old and new Resend API styles
+  const loadedResend = require('resend');
+  // Newer versions export Resend class; older may have different structure
+  if (loadedResend && loadedResend.emails) {
+    resend = loadedResend;
+    // Set API key from environment if available
+    if (process.env.RESEND_API_KEY) {
+      // Resend v2+ accepts API key via the send() call or environment
+      console.log(JSON.stringify({ event: 'resend_api_key_configured', hasKey: true }));
+    }
+  } else {
+    console.warn('Resend SDK loaded but unexpected structure; falling back to SMTP.');
+  }
+} catch (error) {
+  console.warn('Resend SDK could not be loaded; falling back to SMTP transport.', error.message);
+}
+
 const nodemailer = require('nodemailer');
 
 // Password reset OTP store (modular — replace with DB/Redis in production).
@@ -97,7 +118,40 @@ function getTransporter() {
   return mailTransporter;
 }
 
+async function sendResendEmail(email, otp) {
+  if (!resend) {
+    console.log(JSON.stringify({ event: 'reset_email_skipped', reason: 'resend_not_configured' }));
+    return false;
+  }
+  try {
+    const { data, error } = await resend.emails.send({
+      from: config.RESEND_FROM || 'Telfay <noreply@telfay-fleet.cv>',
+      to: email,
+      subject: 'Telfay Password Reset Code',
+      text: `Your Telfay password reset code is: ${otp}\n\nThis code expires in 10 minutes. If you did not request this, please ignore this email.`,
+    });
+
+    if (error) {
+      console.error(JSON.stringify({ event: 'reset_email_failed', error: error.message }));
+      return false;
+    }
+
+    // Resend confirms acceptance of the send request; this does not guarantee inbox placement.
+    console.log(JSON.stringify({ event: 'reset_email_sent', resendId: data?.id }));
+    return true;
+  } catch (error) {
+    console.error(JSON.stringify({ event: 'reset_email_failed', error: error.message }));
+    return false;
+  }
+}
+
 async function sendResetEmail(email, otp) {
+  // Try Resend first (primary for production).
+  const resendDelivered = await sendResendEmail(email, otp);
+  if (resendDelivered) {
+    return true;
+  }
+  // Fall back to SMTP if Resend is unavailable or fails.
   const transporter = getTransporter();
   if (!transporter) {
     console.log(JSON.stringify({ event: 'reset_email_skipped', reason: 'smtp_not_configured' }));

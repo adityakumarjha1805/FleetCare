@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import dynamic from "next/dynamic";
+import PublicFooter from "../components/public-footer";
 import { Component, useEffect, useLayoutEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
@@ -51,7 +52,7 @@ const storyStages = [
     location: "Telemetry Cloud",
     title: "Instant Diagnostic Triage",
     copy: "Engine control unit streams raw DTC codes. Telfay decodes telemetry without physical OBD cables.",
-    detail: "Decoded: DTC P0552 · Fluid sensor low",
+    detail: "Decoded: DTC P0552 Â· Fluid sensor low",
   },
   {
     tabLabel: "Dispatch",
@@ -67,7 +68,7 @@ const storyStages = [
     location: "Compliance Ledger",
     title: "Complete Asset History",
     copy: "Digital sign-off locks full lifecycle audit log and syncs insurer warranty claim automatically.",
-    detail: "100% Road Ready · Warranty Auto-Filed",
+    detail: "100% Road Ready Â· Warranty Auto-Filed",
   },
 ];
 
@@ -128,12 +129,12 @@ function StoryDashboard({ stageIndex, progress, railProgress }) {
       )}
       {stageIndex === 1 && (
         <div className="new-story-detail new-story-diagnostics">
-          <span>CAN BUS · DIAGNOSTIC CONFIDENCE</span>
+          <span>CAN BUS Â· DIAGNOSTIC CONFIDENCE</span>
           <strong>DTC P0552 <i>Fluid sensor low</i></strong>
           <div className="new-diagnostic-steps">
             {["Decode signal", "Check service history", "Confirm fault"].map((label, index) => (
               <span className={normalizedProgress >= (index + 1) / 3 ? "complete" : ""} key={label}>
-                <i>{normalizedProgress >= (index + 1) / 3 ? "✓" : String(index + 1).padStart(2, "0")}</i>{label}
+                <i>{normalizedProgress >= (index + 1) / 3 ? "âœ“" : String(index + 1).padStart(2, "0")}</i>{label}
               </span>
             ))}
           </div>
@@ -155,11 +156,11 @@ function StoryDashboard({ stageIndex, progress, railProgress }) {
       )}
       {stageIndex === 3 && (
         <div className={`new-story-detail new-story-audit${auditIsSealed ? " sealed" : ""}`}>
-          <span className="new-audit-seal" aria-hidden="true">{auditIsSealed ? "✓" : "…"}</span>
+          <span className="new-audit-seal" aria-hidden="true">{auditIsSealed ? "âœ“" : "â€¦"}</span>
           <strong>{auditIsSealed ? "Audit trail sealed" : "Verifying audit trail"}</strong>
           <p>Warranty claim and workshop sign-off {auditIsSealed ? "verified" : "syncing"}</p>
           <div className="new-confidence"><i style={{ width: `${Math.min(100, railProgress * 100)}%` }} /></div>
-          <small>100% ROAD READY · WARRANTY AUTO-FILED</small>
+          <small>100% ROAD READY Â· WARRANTY AUTO-FILED</small>
         </div>
       )}
       <div className="new-story-facts">
@@ -178,7 +179,6 @@ export default function HomePageClient() {
   const [railProgress, setRailProgress] = useState(0);
   const [heroProgress, setHeroProgress] = useState(0);
   const [isDesktop, setIsDesktop] = useState(false);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(
     () => typeof window !== "undefined"
       && window.matchMedia("(prefers-reduced-motion: reduce)").matches,
@@ -194,8 +194,6 @@ export default function HomePageClient() {
   const scrollProgressRef = useRef(null);
   const incidentCountRef = useRef(null);
   const lenisRef = useRef(null);
-  const mobileMenuRef = useRef(null);
-  const mobileMenuCloseRef = useRef(null);
 
   useEffect(() => {
     const desktopQuery = window.matchMedia("(min-width: 1024px)");
@@ -214,60 +212,6 @@ export default function HomePageClient() {
       reducedMotionQuery.removeEventListener("change", updatePreferences);
     };
   }, []);
-
-  // Close mobile menu when resizing to desktop breakpoint.
-  useEffect(() => {
-    if (!mobileMenuOpen) return undefined;
-    const previousOverflow = document.body.style.overflow;
-    const previouslyFocused = document.activeElement;
-    document.body.style.overflow = "hidden";
-
-    const handleMenuKeyDown = (event) => {
-      if (event.key === "Escape") {
-        setMobileMenuOpen(false);
-        return;
-      }
-      if (event.key !== "Tab" || !mobileMenuRef.current) return;
-
-      const focusable = mobileMenuRef.current.querySelectorAll(
-        'a[href], button:not([disabled])',
-      );
-      const items = Array.from(focusable);
-      if (!items.length) return;
-      const first = items[0];
-      const last = items[items.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-
-    const focusMenu = window.requestAnimationFrame(() => {
-      mobileMenuCloseRef.current?.focus();
-    });
-    document.addEventListener("keydown", handleMenuKeyDown);
-
-    return () => {
-      window.cancelAnimationFrame(focusMenu);
-      document.body.style.overflow = previousOverflow;
-      document.removeEventListener("keydown", handleMenuKeyDown);
-      previouslyFocused?.focus?.();
-    };
-  }, [mobileMenuOpen]);
-
-  useEffect(() => {
-    if (!mobileMenuOpen) return undefined;
-    const handleResize = () => {
-      if (window.innerWidth >= 768) {
-        setMobileMenuOpen(false);
-      }
-    };
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
-  }, [mobileMenuOpen]);
 
   useEffect(() => {
     const hero = heroSectionRef.current;
@@ -641,70 +585,13 @@ export default function HomePageClient() {
           <div className="new-nav-links">
             <a href="#features">Features</a>
             <a href="#workflow-story">How it works</a>
+            <Link href="/about-us">About Us</Link>
           </div>
           <div className="new-nav-actions">
-            <button
-              type="button"
-              className="new-mobile-menu-toggle"
-              aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
-              aria-expanded={mobileMenuOpen}
-              onClick={() => setMobileMenuOpen((open) => !open)}
-            >
-              <span className="new-mobile-menu-bar" />
-              <span className="new-mobile-menu-bar" />
-              <span className="new-mobile-menu-bar" />
-            </button>
             <Link href="/login" className="new-signin">Sign In</Link>
-            <Link href="/signup" className="new-primary new-primary-small">Get Started <span>→</span></Link>
+            <Link href="/signup" className="new-primary new-primary-small">Get Started </Link>
           </div>
         </nav>
-
-        {mobileMenuOpen && (
-          <button
-            type="button"
-            className="new-mobile-menu-overlay"
-            aria-label="Close navigation menu"
-            onClick={() => setMobileMenuOpen(false)}
-          />
-        )}
-        {mobileMenuOpen && (
-          <div
-            className="new-mobile-menu-drawer open"
-            data-mobile-menu
-            ref={mobileMenuRef}
-            role="dialog"
-            aria-label="Mobile navigation"
-            aria-modal="true"
-          >
-            <button
-              type="button"
-              className="new-mobile-menu-close"
-              aria-label="Close menu"
-              onClick={() => setMobileMenuOpen(false)}
-              ref={mobileMenuCloseRef}
-            >
-              <span className="new-mobile-menu-close-bar" />
-              <span className="new-mobile-menu-close-bar" />
-            </button>
-            <div className="new-mobile-menu-links">
-              <Link href="/" className="new-mobile-menu-link" onClick={() => setMobileMenuOpen(false)}>
-                Home
-              </Link>
-              <Link href="#features" className="new-mobile-menu-link" onClick={() => setMobileMenuOpen(false)}>
-                Features
-              </Link>
-              <Link href="#story" className="new-mobile-menu-link" onClick={() => setMobileMenuOpen(false)}>
-                How it works
-              </Link>
-              <Link href="/login" className="new-mobile-menu-link new-mobile-menu-signin" onClick={() => setMobileMenuOpen(false)}>
-                Sign In
-              </Link>
-              <Link href="/signup" className="new-mobile-menu-link new-mobile-menu-primary" onClick={() => setMobileMenuOpen(false)}>
-                Get Started →
-              </Link>
-            </div>
-          </div>
-        )}
       </header>
       <div className="new-scroll-progress" aria-hidden="true">
         <span ref={scrollProgressRef} />
@@ -717,7 +604,7 @@ export default function HomePageClient() {
             <h1>Keep your fleet<br />moving, with<br />everything in view.</h1>
             <p>Telfay brings vehicle management, diagnostics, maintenance, and service requests together in one straightforward workspace.</p>
             <div className="new-hero-actions">
-              <Link href="/signup" className="new-primary">Get Started <span>→</span></Link>
+              <Link href="/signup" className="new-primary">Get Started </Link>
               <a
                 href="#story"
                 className="new-secondary"
@@ -737,8 +624,8 @@ export default function HomePageClient() {
 
           <div className="new-hero-visual">
             <div className={`new-map-art${isDesktop ? " new-map-art-three" : ""}`} aria-label="Fleet vehicle on a live route illustration" role="img">
-              <div className="new-map-label new-map-location"><i />LAT {(12.9716 + heroProgress * 0.0142).toFixed(4)}° N · LON {(77.5946 + heroProgress * 0.012).toFixed(4)}° E · 18 UNITS ONLINE</div>
-              <span className="new-map-camera">{heroProgress < 0.34 ? "CAM 01 · FRONT QUARTER" : heroProgress < 0.68 ? "CAM 02 · ROUTE TRACK" : "CAM 03 · DEPOT APPROACH"}</span>
+              <div className="new-map-label new-map-location"><i />LAT {(12.9716 + heroProgress * 0.0142).toFixed(4)}Â° N Â· LON {(77.5946 + heroProgress * 0.012).toFixed(4)}Â° E Â· 18 UNITS ONLINE</div>
+              <span className="new-map-camera">{heroProgress < 0.34 ? "CAM 01 Â· FRONT QUARTER" : heroProgress < 0.68 ? "CAM 02 Â· ROUTE TRACK" : "CAM 03 Â· DEPOT APPROACH"}</span>
               <div className="new-map-art-illustration">
                 <FleetMapIllustration />
               </div>
@@ -753,7 +640,7 @@ export default function HomePageClient() {
                   </SceneErrorBoundary>
                 </div>
               )}
-              <span className="new-map-label new-map-unit">UNIT KA-01-MX-3434 · ROUTE 14A</span>
+              <span className="new-map-label new-map-unit">UNIT KA-01-MX-3434 Â· ROUTE 14A</span>
               <span className="new-map-label new-map-stream"><i />CAN STREAM {Math.round(60 + heroProgress * 8)}Hz</span>
             </div>
 
@@ -793,13 +680,13 @@ export default function HomePageClient() {
                           <div className="new-kpi">
                             <div className="new-kpi-head"><span>Route Availability</span></div>
                             <strong>83.3% Dispatched</strong>
-                            <div className="new-progress"><span><i /></span><small>3 idle at depot · 15/18 on road</small></div>
+                            <div className="new-progress"><span><i /></span><small>3 idle at depot Â· 15/18 on road</small></div>
                           </div>
                         </div>
                         <div className="new-feed">
                           <div className="new-feed-head"><span>Live Dispatch &amp; Alerts</span><b><i />Continuous Sync</b></div>
-                          <div className="new-feed-row critical"><div><code>KA-01-MX-3434</code><span>· Brake Pad Wear Alert</span></div><b className="attention">In Progress</b></div>
-                          <div className="new-feed-row"><div><code>MH-02-EA-9081</code><span>· Freightline Express · Speed 64 km/h</span></div><b>Depot 4</b></div>
+                          <div className="new-feed-row critical"><div><code>KA-01-MX-3434</code><span>Â· Brake Pad Wear Alert</span></div><b className="attention">In Progress</b></div>
+                          <div className="new-feed-row"><div><code>MH-02-EA-9081</code><span>Â· Freightline Express Â· Speed 64 km/h</span></div><b>Depot 4</b></div>
                         </div>
                       </>
                     )}
@@ -812,7 +699,7 @@ export default function HomePageClient() {
                     )}
                     {managerTab === "requests" && (
                       <div className="new-workspace-detail">
-                        <span>ACTIVE SERVICE REQUESTS · 3</span>
+                        <span>ACTIVE SERVICE REQUESTS Â· 3</span>
                         <h3>Workshop queue</h3>
                         <div className="new-service-request"><code>KA-01-MX-3434</code><b>Brake Pad Wear Alert</b><span>In Progress</span></div>
                         <div className="new-service-request"><code>MH-02-EA-9081</code><b>Freightline Express</b><span>Depot 4</span></div>
@@ -850,7 +737,7 @@ export default function HomePageClient() {
         <div className="new-story-inner">
           <div className="new-story-heading">
             <div className="new-eyebrow">LIVE INCIDENT TO AUDIT TRAIL</div>
-            <h2>Your fleet, connected — The Day-in-the-Life Story.</h2>
+            <h2>Your fleet, connected  The Day-in-the-Life Story.</h2>
             <p>Follow a vehicle event from initial dawn telemetry trigger to complete workshop sign-off.</p>
           </div>
           <div className="new-story-grid">
@@ -866,7 +753,7 @@ export default function HomePageClient() {
                   className={storyStage === index ? "active" : ""}
                   onClick={() => selectStoryStage(index)}
                 >
-                  <span className="new-chapter-meta">{String(index + 1).padStart(2, "0")} · {stage.time} <i /> {stage.location}</span>
+                  <span className="new-chapter-meta">{String(index + 1).padStart(2, "0")} Â· {stage.time} <i /> {stage.location}</span>
                   <h3>{stage.title}</h3>
                   <p>{stage.copy}</p>
                   <span className="new-chapter-detail">{stage.detail}</span>
@@ -908,7 +795,7 @@ export default function HomePageClient() {
           <span>GET STARTED AT YOUR PACE</span>
           <h2>Simple to start. Ready for the day-to-day.</h2>
           <p>Bring your fleet into one place and build a routine that works for your team.</p>
-          <Link href="/signup">Create your Telfay workspace →</Link>
+          <Link href="/signup">Create your Telfay workspace </Link>
         </div>
         <div className="new-onboard-list">
           <article className="new-onboard-step"><code>01</code><span><h3>Set up your workspace</h3><p>Create an account and import or register your fleet inventory in minutes.</p></span></article>
@@ -917,60 +804,13 @@ export default function HomePageClient() {
         </div>
       </section>
 
-      <section className="new-workflow" aria-label="Maintenance workflow">
-        <div className="new-workflow-heading">
-          <div className="new-eyebrow">MAINTENANCE WORKFLOW</div>
-          <h2>From registration to resolution.</h2>
-          <p>A clear path from vehicle onboarding to completed service.</p>
-        </div>
-        <div className="new-workflow-steps">
-          <div className="new-workflow-step"><span className="new-workflow-number">01</span><h3>Vehicle Registration</h3><p>Add vehicles with VIN, plate, and fleet details.</p></div>
-          <div className="new-workflow-arrow" aria-hidden="true">→</div>
-          <div className="new-workflow-step"><span className="new-workflow-number">02</span><h3>Diagnostics</h3><p>Run AI-assisted diagnostics and capture DTC codes.</p></div>
-          <div className="new-workflow-arrow" aria-hidden="true">→</div>
-          <div className="new-workflow-step"><span className="new-workflow-number">03</span><h3>Maintenance Planning</h3><p>Schedule service and prepare parts.</p></div>
-          <div className="new-workflow-arrow" aria-hidden="true">→</div>
-          <div className="new-workflow-step"><span className="new-workflow-number">04</span><h3>Service Completion</h3><p>Complete work orders and seal audit logs.</p></div>
-        </div>
-      </section>
-
-      <section className="new-why" aria-label="Why choose Telfay">
-        <div className="new-why-heading">
-          <div className="new-eyebrow">WHY TELFAY</div>
-          <h2>Built for modern fleet operations.</h2>
-          <p>Everything your team needs to keep vehicles road-ready.</p>
-        </div>
-        <div className="new-why-grid">
-          <article className="new-why-card"><h3>Centralized Management</h3><p>One workspace for vehicles, diagnostics, maintenance, and parts.</p></article>
-          <article className="new-why-card"><h3>AI-Assisted Diagnostics</h3><p>Decode fault codes and prioritize repairs with AI insights.</p></article>
-          <article className="new-why-card"><h3>Maintenance Visibility</h3><p>Track every service event with full audit trails.</p></article>
-          <article className="new-why-card"><h3>Spare Parts Management</h3><p>Manage inventory and link parts to work orders.</p></article>
-          <article className="new-why-card"><h3>Data-Driven Decisions</h3><p>Use fleet metrics to reduce downtime and costs.</p></article>
-        </div>
-      </section>
-
-      <section className="new-faq" aria-label="Frequently asked questions">
-        <div className="new-faq-heading">
-          <div className="new-eyebrow">FAQ</div>
-          <h2>Frequently asked questions</h2>
-        </div>
-        <div className="new-faq-list">
-          <details className="new-faq-item"><summary>What is Telfay?</summary><p>Telfay is a fleet management platform for vehicle diagnostics, maintenance tracking, and parts inventory.</p></details>
-          <details className="new-faq-item"><summary>How do I get started?</summary><p>Create an account, register your vehicles, and start monitoring diagnostics.</p></details>
-          <details className="new-faq-item"><summary>Does Telfay support multiple users?</summary><p>Yes, with admin and user roles for team collaboration.</p></details>
-          <details className="new-faq-item"><summary>Is my data secure?</summary><p>Authentication uses HttpOnly JWT cookies with bcrypt password hashing.</p></details>
-          <details className="new-faq-item"><summary>Can I track spare parts?</summary><p>Yes, parts inventory and service request management are built in.</p></details>
-        </div>
-      </section>
-
       <section className="new-cta">
         <div><span>YOUR TELFAY WORKSPACE</span><h2>Bring your fleet into clearer view.</h2><p>Get started with Telfay and organize your operations in one place.</p></div>
-        <div><Link href="/signup" className="new-primary">Get Started <span>→</span></Link><Link href="/login" className="new-cta-signin">Sign In</Link></div>
+        <div><Link href="/signup" className="new-primary">Get Started </Link><Link href="/login" className="new-cta-signin">Sign In</Link></div>
       </section>
 
-      <footer className="new-footer">
-        <div><Link href="/" className="new-brand" aria-label="Telfay home"><BrandMark small /><span className="new-brand-wordmark">Telfay</span></Link><p>Clearer fleet operations, all in one place.</p><span>© <code>2026</code> Telfay. All rights reserved.</span></div>
-      </footer>
+      <PublicFooter />
     </main>
   );
 }
+

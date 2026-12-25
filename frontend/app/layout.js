@@ -1,6 +1,7 @@
 import { JetBrains_Mono } from "next/font/google";
 import "@fontsource-variable/plus-jakarta-sans";
 import AuthGuard from "../components/auth-guard";
+import CookieConsent from "../components/cookie-consent";
 import "./globals.css";
 
 const jetBrainsMono = JetBrains_Mono({
@@ -43,6 +44,7 @@ export default function RootLayout({ children }) {
       </head>
       <body>
         <AuthGuard>{children}</AuthGuard>
+        <CookieConsent />
       </body>
     </html>
   );

@@ -32,7 +32,7 @@ function parseResponseText(response) {
         ? response.text()
         : response?.candidates?.[0]?.content?.parts
             ?.map((part) => part.text || '')
-            .join('');
+            .join('') || '';
   return stripJsonCodeFence(text, 'Gemini');
 }
 
@@ -40,7 +40,7 @@ function isAbortError(error) {
   return (
     error?.name === 'AbortError' ||
     error?.code === 'ABORT_ERR' ||
-    error?.code === 'AI_PROVIDER_TIMEOUT'
+    (error?.code === 'AI_PROVIDER_TIMEOUT' && error?.status === 504)
   );
 }
 
@@ -50,12 +50,13 @@ function isRetryable(error) {
   const status = Number(
     error?.status || error?.statusCode || providerError.code,
   );
-  return (
-    status === 408 ||
-    status === 429 ||
-    status >= 500 ||
-    /timeout|temporar|unavailable|quota|rate.?limit/i.test(error?.message || '')
-  );
+  // Retry on: 429 (rate limit), 500, 502, 503, 504, and timeout/temporar/unavailable messages
+  const statusesRetryable = [429, 500, 502, 503, 504];
+  const messageMatch =
+    /timeout|temporar|unavailable|quota|rate.?limit/i.test(
+      error?.message || '',
+    );
+  return statusesRetryable.includes(status) || messageMatch;
 }
 
 function runWithAbortableTimeout(run, timeoutMs, externalSignal) {
@@ -110,11 +111,35 @@ function runWithAbortableTimeout(run, timeoutMs, externalSignal) {
   });
 }
 
+/**
+ * Exponential backoff with jitter.
+ * - First retry after `baseDelay` ms
+ * - Each subsequent retry doubles the delay (with jitter)
+ * - Maximum delay capped at `maxDelay` ms
+ */
+function computeBackoffDelay(attempt, { baseDelay = 500, maxDelay = 4000 } = {}) {
+  const delay = baseDelay * 2 ** (attempt - 1);
+  const jitter = Math.random() * 100; // 0-100ms jitter
+  return Math.min(delay + jitter, maxDelay);
+}
+
+/**
+ * Creates a Gemini provider with robust retry and timeout handling.
+ * 
+ * @param {Object} options - Configuration options
+ * @param {string} options.apiKey - Gemini API key (required)
+ * @param {string} [options.model='gemini-3.5-flash'] - Gemini model name
+ * @param {number} [options.timeoutMs=15000] - Request timeout in milliseconds (15s default)
+ * @param {number} [options.maxRetries=2] - Maximum number of retry attempts
+ * @param {function} [options.clientFactory] - Factory function to create the GoogleGenAI client
+ * @param {object} [options.logger] - Logger instance with info/warn/error methods
+ * @returns {Object} Gemini provider with analyze method
+ */
 function createGeminiProvider({
   apiKey,
   model = 'gemini-3.5-flash',
-  timeoutMs = 5000,
-  maxRetries = 1,
+  timeoutMs = 15000,
+  maxRetries = 2,
   clientFactory = (key) => new GoogleGenAI({ apiKey: key }),
   logger = console,
 } = {}) {
@@ -158,9 +183,11 @@ function createGeminiProvider({
             remainingMs,
             signal,
           );
+          // Success - break out of retry loop
           break;
         } catch (error) {
-          if (attempt >= maxRetries || !isRetryable(error)) {
+          // If this was our last attempt, don't retry
+          if (attempt >= maxRetries) {
             logProviderError(logger, error, { apiKey, model, requestId });
             if (error instanceof DiagnosticProviderError) throw error;
             if (isAbortError(error)) {
@@ -170,27 +197,39 @@ function createGeminiProvider({
                 'AI_PROVIDER_TIMEOUT',
               );
             }
-            const providerError = parseProviderMessage(error);
-            const status = Number(
-              error?.status || error?.statusCode || providerError.code,
-            );
+            // Last attempt failed non-retryably - throw as-is
             throw new DiagnosticProviderError(
-              status === 429
-                ? 'Gemini rate limit or quota was reached'
-                : 'Gemini analysis is temporarily unavailable',
-              status === 429 ? 429 : 503,
-              status === 429 ? 'AI_RATE_LIMITED' : 'AI_PROVIDER_ERROR',
+              'Gemini analysis is temporarily unavailable',
+              503,
+              'AI_PROVIDER_ERROR',
             );
           }
-          await new Promise((resolve) => setTimeout(resolve, 200 * (attempt + 1)));
+
+          // Check if the error is retryable before waiting
+          if (!isRetryable(error)) {
+            logProviderError(logger, error, { apiKey, model, requestId });
+            // Non-retryable error - throw immediately
+            if (error instanceof DiagnosticProviderError) throw error;
+            throw new DiagnosticProviderError(
+              'Gemini analysis is temporarily unavailable',
+              503,
+              'AI_PROVIDER_ERROR',
+            );
+          }
+
+          // Retryable error - wait with exponential backoff + jitter before retrying
+          const backoffMs = computeBackoffDelay(attempt + 1);
+          logProviderError(logger, error, { apiKey, model, requestId });
+          await new Promise((resolve) => setTimeout(resolve, backoffMs));
         }
       }
 
+      // At this point we have a response (success or exhausted retries)
       let parsed;
       try {
         parsed = JSON.parse(parseResponseText(response));
-      } catch (error) {
-        logProviderError(logger, error, { apiKey, model, requestId });
+      } catch (parseError) {
+        logProviderError(logger, parseError, { apiKey, model, requestId });
         throw new DiagnosticProviderError(
           'Gemini returned malformed JSON',
           502,

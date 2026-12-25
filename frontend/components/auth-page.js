@@ -110,6 +110,7 @@ export default function AuthPage({ mode }) {
   const [isConfirmPasswordVisible, setIsConfirmPasswordVisible] = useState(false);
   const [passwordSubmitAttempted, setPasswordSubmitAttempted] = useState(false);
   const [confirmSubmitAttempted, setConfirmSubmitAttempted] = useState(false);
+  const [ageConfirmed, setAgeConfirmed] = useState(false);
   const unmetPasswordRequirements = getPasswordRequirements(values.password)
     .filter((requirement) => !requirement.isMet);
   const confirmPasswordMessage = isSignup
@@ -148,7 +149,21 @@ export default function AuthPage({ mode }) {
     } else if (!values.password) {
       return { field: "password", message: "Enter your password." };
     }
+    if (!ageConfirmed) {
+      return {
+        field: "ageConfirmed",
+        message: "Please confirm that you are 18 years of age or older.",
+      };
+    }
     return null;
+  }
+
+  function handleReset() {
+    setValues({ name: "", email: "", password: "", confirmPassword: "" });
+    setAgeConfirmed(false);
+    setPasswordSubmitAttempted(false);
+    setConfirmSubmitAttempted(false);
+    setError("");
   }
 
   async function handleSubmit(event) {
@@ -230,7 +245,7 @@ export default function AuthPage({ mode }) {
             {error}
           </p>
         )}
-        <form className="auth-form" onSubmit={handleSubmit} noValidate>
+        <form className="auth-form" onSubmit={handleSubmit} onReset={handleReset} noValidate>
           {isSignup && (
             <div className="auth-field">
               <label htmlFor="auth-name">Name</label>
@@ -399,9 +414,25 @@ export default function AuthPage({ mode }) {
               </Link>
             </div>
           )}
+          <div className="auth-age-field">
+            <label className="auth-checkbox-label" htmlFor="auth-age-confirmed">
+              <input
+                checked={ageConfirmed}
+                id="auth-age-confirmed"
+                name="ageConfirmed"
+                onChange={(event) => {
+                  setAgeConfirmed(event.target.checked);
+                  setError("");
+                }}
+                required
+                type="checkbox"
+              />
+              <span>I confirm that I am 18 years of age or older.</span>
+            </label>
+          </div>
           <button
             className="auth-submit"
-            disabled={isSubmitting}
+            disabled={isSubmitting || !ageConfirmed}
             type="submit"
           >
             {isSubmitting

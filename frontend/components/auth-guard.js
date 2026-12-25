@@ -15,7 +15,18 @@ import { fetchCurrentUser } from "../lib/auth-api";
 import { getSafeReturnPath } from "../lib/safe-return-path";
 import RouteSkeleton from "./route-skeleton";
 
-const publicPaths = new Set(["/", "/login", "/signin", "/signup", "/register", "/forgot-password"]);
+const publicPaths = new Set([
+  "/",
+  "/about-us",
+  "/privacy-policy",
+  "/terms-and-conditions",
+  "/cookie-policy",
+  "/login",
+  "/signin",
+  "/signup",
+  "/register",
+  "/forgot-password",
+]);
 const AuthSessionContext = createContext({ user: null });
 
 export function useAuthSession() {
@@ -105,9 +116,13 @@ export default function AuthGuard({ children }) {
       router.replace(returnPath ? `/login?next=${encodeURIComponent(returnPath)}` : "/login");
       return;
     }
-    if (sessionStatus === "authenticated" && user && isPublicPath && pathname !== "/") {
+    // Redirect authenticated users away from protected paths (dashboard, service-requests, etc.)
+    // but allow them on truly public content pages (/about-us, /, /login, /signin, /signup, /register, /forgot-password)
+    const protectedPaths = ["/dashboard", "/vehicles", "/diagnostics", "/maintenance", "/parts", "/reports", "/admin"];
+    const isProtectedPath = protectedPaths.some((p) => pathname.startsWith(p));
+    if (sessionStatus === "authenticated" && user && isPublicPath && !isProtectedPath && pathname !== "/") {
       const returnPath = getSafeReturnPath(new URLSearchParams(window.location.search).get("next"));
-      router.replace(returnPath || (user.role === "admin" ? "/admin" : "/dashboard"));
+      router.replace(returnPath || "/dashboard");
     }
   }, [isPublicPath, pathname, router, sessionStatus, user]);
 

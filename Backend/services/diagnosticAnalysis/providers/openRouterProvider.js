@@ -24,10 +24,122 @@ function logProviderError(logger, error, { apiKey, model, requestId }) {
   );
 }
 
+function parseProviderMessage(error) {
+  if (typeof error?.message !== 'string') return {};
+  try {
+    const parsed = JSON.parse(error.message);
+    return parsed && typeof parsed.error === 'object' ? parsed.error : {};
+  } catch {
+    return {};
+  }
+}
+
+function isTimeoutError(error) {
+  if (error?.timedOut === true) return true;
+  if (error?.name === 'AbortError') return true;
+  const reason = error?.reason;
+  if (reason && typeof reason === 'object' && reason.message) {
+    if (reason.message.includes('timed out')) return true;
+  }
+  if (error?.message?.includes('timed out')) return true;
+  if (error?.message?.includes('aborted')) return true;
+  const status = Number(error?.status || error?.statusCode);
+  if (status >= 500 && status <= 504) return true;
+  return false;
+}
+
+function isRetryable(error) {
+  if (isTimeoutError(error)) return true;
+  const providerError = parseProviderMessage(error);
+  const status = Number(
+    error?.status || error?.statusCode || providerError.code,
+  );
+  return status === 429 || (status >= 500 && status <= 504);
+}
+
+function computeBackoffDelay(attempt, { baseDelay = 500, maxDelay = 4000 } = {}) {
+  const delay = baseDelay * 2 ** (attempt - 1);
+  const jitter = Math.random() * 100;
+  return Math.min(delay + jitter, maxDelay);
+}
+
+async function fetchWithTimeout(fetchImpl, url, options, timeoutMs) {
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    controller.abort(new Error('Fetch timed out'));
+  }, timeoutMs);
+  timeout.unref?.();
+
+  try {
+    const response = await fetchImpl(url, options);
+    return { response, timedOut: false };
+  } catch (error) {
+    if (timedOut) {
+      throw new Error('Fetch timed out');
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+function classifyOpenRouterError(error, status) {
+  if (error?.code === 'AI_PROVIDER_AUTH_ERROR') return 'AI_PROVIDER_AUTH_ERROR';
+  if (status === 429 || error?.code === 'AI_RATE_LIMITED') return 'AI_RATE_LIMITED';
+  if (status >= 500 && status <= 504) return 'AI_PROVIDER_ERROR';
+  if (isTimeoutError(error)) return 'AI_PROVIDER_TIMEOUT';
+  return 'AI_INVALID_RESPONSE';
+}
+
+async function extractOpenRouterResponse(fetchResponse) {
+  let responseText;
+  try {
+    if (typeof fetchResponse.text === 'function') {
+      responseText = await fetchResponse.text();
+    } else if (typeof fetchResponse.json === 'function') {
+      const payloadFromJson = await fetchResponse.json();
+      responseText = JSON.stringify(payloadFromJson);
+    } else {
+      responseText = null;
+    }
+  } catch (readError) {
+    logProviderError(logger, readError, { apiKey: null, model: '', requestId: 'unknown' });
+    throw new DiagnosticProviderError(
+      'Failed to read OpenRouter response body',
+      502,
+      'AI_INVALID_RESPONSE',
+    );
+  }
+
+  let payload;
+  let responseBodyByteLength = 0;
+  let isResponseBodyEmpty = true;
+
+  if (responseText !== null && responseText.trim().length > 0) {
+    isResponseBodyEmpty = false;
+    responseBodyByteLength = Buffer.byteLength(responseText, 'utf8');
+    try {
+      payload = JSON.parse(responseText);
+    } catch (parseError) {
+      logProviderError(logger, parseError, { apiKey: null, model: '', requestId: 'unknown' });
+      throw new DiagnosticProviderError(
+        'OpenRouter returned malformed JSON',
+        502,
+        'AI_INVALID_RESPONSE',
+      );
+    }
+  }
+
+  return { responseText, payload, isResponseBodyEmpty, responseBodyByteLength };
+}
+
 function createOpenRouterProvider({
   apiKey,
-  model = 'google/gemini-3.5-flash',
-  timeoutMs = 20000,
+  model = 'nvidia/nemotron-3.5-lightning:free',
+  timeoutMs = 30000,
   endpoint = OPENROUTER_ENDPOINT,
   fetchImpl = fetch,
   logger = console,
@@ -86,44 +198,51 @@ function createOpenRouterProvider({
           signal: controller.signal,
         });
 
-        let responseText;
+        let parsed;
         try {
-          if (typeof response.text === 'function') {
-            responseText = await response.text();
-          } else if (typeof response.json === 'function') {
-            const payloadFromJson = await response.json();
-            responseText = JSON.stringify(payloadFromJson);
-          } else {
-            responseText = null;
+          const { responseText, payload, isResponseBodyEmpty } = extractOpenRouterResponse(
+            response,
+          );
+
+          if (isResponseBodyEmpty) {
+            throw new DiagnosticProviderError(
+              'OpenRouter returned an empty response body',
+              502,
+              'AI_EMPTY_RESPONSE',
+            );
           }
-        } catch (readError) {
-          logProviderError(logger, readError, { apiKey, model, requestId });
+          parsed = JSON.parse(responseText);
+        } catch (parseError) {
+          logProviderError(logger, parseError, { apiKey, model, requestId: 'unknown' });
           throw new DiagnosticProviderError(
-            'Failed to read OpenRouter response body',
+            'OpenRouter returned malformed JSON',
             502,
             'AI_INVALID_RESPONSE',
           );
         }
 
-        let payload;
-        let responseBodyByteLength = 0;
-        let isResponseBodyEmpty = true;
-
-        if (responseText !== null) {
-          isResponseBodyEmpty = !responseText || responseText.trim().length === 0;
-          responseBodyByteLength = responseText ? Buffer.byteLength(responseText, 'utf8') : 0;
-          try {
-            payload = isResponseBodyEmpty ? null : JSON.parse(responseText);
-          } catch (parseError) {
-            logProviderError(logger, parseError, { apiKey, model, requestId });
-            throw new DiagnosticProviderError(
-              'OpenRouter returned malformed JSON',
-              502,
-              'AI_INVALID_RESPONSE',
-            );
-          }
+        // Error responses from OpenRouter
+        if (payload?.error) {
+          const status = payload.error.status_code || payload.error.http_status || response.status;
+          const classification = classifyOpenRouterError(error, status);
+          throw new DiagnosticProviderError(
+            payload.error.message || `OpenRouter provider error: ${payload.error.type || 'unknown'}`,
+            status,
+            classification,
+          );
         }
 
+        // Non-2xx HTTP status
+        if (!response.ok) {
+          const classification = classifyOpenRouterError(error, response.status);
+          throw new DiagnosticProviderError(
+            payload?.error?.message || `OpenRouter HTTP ${response.status}`,
+            response.status,
+            classification,
+          );
+        }
+
+        // Response missing required fields
         const topLevelKeys = payload && typeof payload === 'object' && !Array.isArray(payload)
           ? Object.keys(payload)
           : [];
@@ -152,46 +271,21 @@ function createOpenRouterProvider({
             hasMessage: typeof message === 'object' && message !== null,
             hasContent: typeof rawContent === 'string' && rawContent.trim().length > 0,
             contentType,
-            contentLength: responseLength,
-            bodyByteLength: responseBodyByteLength,
+            responseLength,
             isResponseBodyEmpty,
-            requestId,
+            requestId: 'unknown',
             ...(payload?.error
               ? { openRouterError: { message: safeProviderMessage(new Error(String(payload.error.message)), apiKey), code: payload.error.code, type: payload.error.type } }
               : {}),
           }),
         );
 
-        if (payload?.error) {
-          const status = payload.error.status_code || payload.error.http_status || response.status;
-          throw new DiagnosticProviderError(
-            payload.error.message || `OpenRouter provider error: ${payload.error.type || 'unknown'}`,
-            status,
-            status === 401
-              ? 'AI_PROVIDER_AUTH_ERROR'
-              : status === 429
-                ? 'AI_RATE_LIMITED'
-                : 'AI_PROVIDER_ERROR',
-          );
-        }
-
-        if (!response.ok) {
-          throw new DiagnosticProviderError(
-            payload?.error?.message || `OpenRouter HTTP ${response.status}`,
-            response.status,
-            response.status === 401
-              ? 'AI_PROVIDER_AUTH_ERROR'
-              : response.status === 429
-                ? 'AI_RATE_LIMITED'
-                : 'AI_PROVIDER_ERROR',
-          );
-        }
-
+        // Response missing choices field
         if (topLevelKeys.length === 0) {
           logProviderError(logger, new Error('OpenRouter returned empty response body'), {
             apiKey,
             model,
-            requestId,
+            requestId: 'unknown',
           });
           throw new DiagnosticProviderError(
             'OpenRouter returned an empty response body',
@@ -200,24 +294,11 @@ function createOpenRouterProvider({
           );
         }
 
-        if (!topLevelKeys.includes('choices')) {
-          logProviderError(logger, new Error('OpenRouter response missing choices field'), {
-            apiKey,
-            model,
-            requestId,
-          });
-          throw new DiagnosticProviderError(
-            'OpenRouter response missing choices field',
-            502,
-            'AI_INVALID_RESPONSE',
-          );
-        }
-
         if (choices.length === 0) {
           logProviderError(logger, new Error('OpenRouter response has empty choices array'), {
             apiKey,
             model,
-            requestId,
+            requestId: 'unknown',
           });
           throw new DiagnosticProviderError(
             'OpenRouter response has empty choices array',
@@ -226,11 +307,12 @@ function createOpenRouterProvider({
           );
         }
 
+        // Response refused by content filter or length limit
         if (finishReason === 'content_filter' || finishReason === 'length') {
           logProviderError(logger, new Error(`OpenRouter refusal: ${finishReason}`), {
             apiKey,
             model,
-            requestId,
+            requestId: 'unknown',
           });
           throw new DiagnosticProviderError(
             'OpenRouter could not produce a diagnosis for this input',
@@ -243,7 +325,7 @@ function createOpenRouterProvider({
           logProviderError(logger, new Error('OpenRouter returned empty or null content'), {
             apiKey,
             model,
-            requestId,
+            requestId: 'unknown',
           });
           throw new DiagnosticProviderError(
             'OpenRouter returned an empty response',
@@ -254,37 +336,32 @@ function createOpenRouterProvider({
 
         const text = stripJsonCodeFence(rawContent, 'OpenRouter');
 
-        let parsed;
-        try {
-          parsed = JSON.parse(text);
-        } catch (parseError) {
-          logProviderError(logger, parseError, { apiKey, model, requestId });
-          throw new DiagnosticProviderError(
-            'OpenRouter returned malformed JSON',
-            502,
-            'AI_INVALID_RESPONSE',
-          );
-        }
-
+        parsed = JSON.parse(text);
         return normalizeAnalysis(parsed, diagnostic, {
           provider: 'openrouter',
           model,
           providerLabel: 'OpenRouter',
         });
       } catch (error) {
+        // If it's already a DiagnosticProviderError, preserve its code and re-throw
         if (error instanceof DiagnosticProviderError) {
           if (error.code !== 'AI_INVALID_RESPONSE') {
-            logProviderError(logger, error, { apiKey, model, requestId });
+            logProviderError(logger, error, { apiKey, model, requestId: 'unknown' });
+          }
+          // Determine final classification for the throw
+          const status = error.statusCode || error.status;
+          const finalCode = classifyOpenRouterError(error, status);
+          // Replace the code if it was incorrectly classified as AI_INVALID_RESPONSE
+          // when it was actually a timeout or other error
+          if (error.code === 'AI_INVALID_RESPONSE' && finalCode !== 'AI_INVALID_RESPONSE') {
+            error.code = finalCode;
+            error.statusCode = status;
           }
           throw error;
         }
-        logProviderError(logger, error, { apiKey, model, requestId });
-        const isTimeout =
-          timedOut ||
-          error?.name === 'AbortError' ||
-          error?.reason?.message?.includes('timed out') ||
-          error?.message?.includes('timed out') ||
-          error?.message?.includes('aborted');
+        // Unknown error - classify based on timeout and status
+        const isTimeout = timedOut || error?.name === 'AbortError' || error?.message?.includes('timed out');
+        const status = Number(error?.status || error?.statusCode);
         if (isTimeout) {
           throw new DiagnosticProviderError(
             'OpenRouter request timed out',
@@ -292,19 +369,12 @@ function createOpenRouterProvider({
             'AI_PROVIDER_TIMEOUT',
           );
         }
-        const status = Number(error?.status || error?.statusCode);
+        const finalCode = classifyOpenRouterError(error, status);
         throw new DiagnosticProviderError(
-          status === 429
-            ? 'OpenRouter rate limit or quota was reached'
-            : 'OpenRouter analysis is temporarily unavailable',
-          status === 429 ? 429 : 503,
-          status === 429 ? 'AI_RATE_LIMITED' : 'AI_PROVIDER_ERROR',
+          error?.message || 'OpenRouter analysis is temporarily unavailable',
+          status === 429 ? 429 : status >= 500 ? 503 : 502,
+          finalCode,
         );
-      } finally {
-        clearTimeout(timeout);
-        if (signal) {
-          signal.removeEventListener('abort', onExternalAbort);
-        }
       }
     },
   };

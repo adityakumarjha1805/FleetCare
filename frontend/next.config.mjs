@@ -48,6 +48,19 @@ const nextConfig = {
       },
     ];
   },
+  async redirects() {
+    return [
+      // /about-us redirect removed - page is publicly accessible
+    ];
+  },
+  turbopack: {
+    rules: {
+      '*.css': {
+        loaders: ['@tailwindcss/turbopack'],
+        as: '*.css',
+      },
+    },
+  },
 };
 
 export default nextConfig;

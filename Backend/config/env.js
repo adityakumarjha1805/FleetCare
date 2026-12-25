@@ -150,6 +150,12 @@ const smtpPass = process.env.SMTP_PASS?.trim() || null;
 const smtpFrom = process.env.SMTP_FROM?.trim() || 'no-reply@telfay.app';
 const smtpEnabled = Boolean(smtpHost && smtpUser && smtpPass);
 
+// Mobile token configuration (separate from web cookie-based auth).
+// Mobile uses JSON bearer tokens stored in Expo SecureStore.
+const jwtMobileSecret = process.env.JWT_MOBILE_SECRET?.trim() || null;
+const jwtMobileAccessExpiryMs = 15 * 60 * 1000; // 15 minutes
+const jwtMobileRefreshExpiryMs = 7 * 24 * 60 * 60 * 1000; // 7 days
+
 function isAllowedFrontendOrigin(origin) {
   return !origin || allowedFrontendOrigins.has(origin);
 }
@@ -177,4 +183,7 @@ module.exports = Object.freeze({
   smtpPass,
   smtpFrom,
   smtpEnabled,
+  jwtMobileSecret,
+  jwtMobileAccessExpiryMs,
+  jwtMobileRefreshExpiryMs,
 });

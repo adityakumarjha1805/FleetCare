@@ -6,7 +6,7 @@ const config = require('../config/env');
 const User = require('../models/User');
 const authenticate = require('../middleware/authenticate');
 const { clearUserCache } = require('../middleware/authenticate');
-const { loginRateLimiter, registrationRateLimiter } = require('../middleware/authRateLimit');
+const { loginRateLimiter, registrationRateLimiter, mobileLoginRateLimiter, mobileRegistrationRateLimiter, mobileRefreshRateLimiter } = require('../middleware/authRateLimit');
 const {
   AUTH_COOKIE_NAME,
   AUTH_COOKIE_OPTIONS,
@@ -271,6 +271,138 @@ function issueJwt(user) {
       expiresIn: '3d',
     },
   );
+}
+
+function issueJwt(user) {
+  return jwt.sign(
+    { role: user.role },
+    config.jwtSecret,
+    {
+      algorithm: 'HS256',
+      subject: user._id.toString(),
+      issuer: 'fleetcare-api',
+      audience: 'fleetcare-client',
+      expiresIn: '3d',
+    },
+  );
+}
+
+// Mobile token infrastructure (separate from web cookie-based auth).
+// Access tokens: short-lived (15 minutes), signed with JWT_MOBILE_SECRET.
+// Refresh tokens: 7 days, stored hashed in MongoDB, support rotation & revocation.
+const RefreshToken = require('../models/RefreshToken');
+const MOBILE_ACCESS_EXPIRY_MS = config.jwtMobileAccessExpiryMs || 15 * 60 * 1000;
+const MOBILE_REFRESH_EXPIRY_MS = config.jwtMobileRefreshExpiryMs || 7 * 24 * 60 * 60 * 1000;
+
+function generateRefreshToken() {
+  return crypto.randomBytes(32).toString('hex');
+}
+
+function hashToken(token) {
+  return RefreshToken.hashToken(token);
+}
+
+function issueMobileAccessToken(user) {
+  return jwt.sign(
+    {
+      role: user.role,
+      type: 'access',
+    },
+    config.jwtMobileSecret,
+    {
+      algorithm: 'HS256',
+      subject: user._id.toString(),
+      issuer: 'fleetcare-api-mobile',
+      audience: 'fleetcare-mobile-client',
+      expiresIn: MOBILE_ACCESS_EXPIRY_MS,
+    },
+  );
+}
+
+async function issueMobileRefreshToken(user, deviceId, familyId) {
+  const token = generateRefreshToken();
+  const tokenHash = hashToken(token);
+  const expiresAt = new Date(Date.now() + MOBILE_REFRESH_EXPIRY_MS);
+  await RefreshToken.create({
+    tokenHash,
+    userId: user._id.toString(),
+    deviceId,
+    familyId,
+    expiresAt,
+    revoked: false,
+    consumed: false,
+  });
+  return token;
+}
+
+async function verifyMobileRefreshToken(token) {
+  const tokenHash = hashToken(token);
+  try {
+    const record = await RefreshToken.findOne({ tokenHash, revoked: false, consumed: false });
+    if (!record) return null;
+    if (record.expiresAt < new Date()) {
+      await RefreshToken.deleteOne({ _id: record._id });
+      return null;
+    }
+    return record;
+  } catch (error) {
+    // Never silently accept an invalid token on DB failure.
+    return null;
+  }
+}
+
+// Look up a refresh token by hash regardless of consumed/revoked state.
+// Used for reuse detection: presenting a consumed token indicates theft.
+async function findMobileRefreshTokenByHash(tokenHash) {
+  try {
+    return await RefreshToken.findOne({ tokenHash });
+  } catch (error) {
+    return null;
+  }
+}
+
+async function consumeMobileRefreshToken(token) {
+  const tokenHash = hashToken(token);
+  try {
+    const result = await RefreshToken.updateOne(
+      { tokenHash, consumed: false },
+      { consumed: true },
+    );
+    return result.matchedCount === 1;
+  } catch (error) {
+    return false;
+  }
+}
+
+async function revokeMobileRefreshToken(token) {
+  const tokenHash = hashToken(token);
+  try {
+    await RefreshToken.updateOne({ tokenHash }, { revoked: true });
+  } catch (error) {
+    // Best effort.
+  }
+}
+
+async function revokeAllMobileRefreshTokensForDevice(userId, deviceId) {
+  try {
+    await RefreshToken.updateMany(
+      { userId, deviceId, revoked: false },
+      { revoked: true },
+    );
+  } catch (error) {
+    // Best effort.
+  }
+}
+
+async function revokeTokenFamily(familyId) {
+  try {
+    await RefreshToken.updateMany(
+      { familyId, revoked: false },
+      { revoked: true },
+    );
+  } catch (error) {
+    // Best effort.
+  }
 }
 
 function isEmailDuplicateKey(error) {
@@ -548,6 +680,204 @@ router.post('/onboarding/complete', authenticate, async (req, res, next) => {
   } catch (error) {
     return next(error);
   }
+});
+
+// ===== Mobile authentication endpoints (JSON bearer tokens, no cookies) =====
+
+router.post('/login-mobile', mobileLoginRateLimiter, async (req, res, next) => {
+  if (
+    !isRecord(req.body) ||
+    typeof req.body.email !== 'string' ||
+    typeof req.body.password !== 'string'
+  ) {
+    return invalidInput(res, 'Email and password are required');
+  }
+
+  const email = normalizeEmail(req.body.email);
+  if (!validEmail(email)) {
+    return invalidCredentials(res);
+  }
+  if (Buffer.byteLength(req.body.password, 'utf8') > 72) {
+    return invalidCredentials(res);
+  }
+
+  const deviceId = req.body.deviceId || 'default';
+
+  try {
+    const user = await User.findOne({ email }).select('+password');
+    if (
+      !user ||
+      !(await bcrypt.compare(req.body.password, user.password)) ||
+      ['suspended', 'deleted'].includes(user.accountStatus)
+    ) {
+      return invalidCredentials(res);
+    }
+
+    const accessToken = issueMobileAccessToken(user);
+    const familyId = crypto.randomBytes(16).toString('hex');
+    const refreshToken = await issueMobileRefreshToken(user, deviceId, familyId);
+
+    // Revoke only the previous refresh token for this same device (single session per device).
+    // Other devices' sessions remain valid.
+    await revokeAllMobileRefreshTokensForDevice(user._id.toString(), deviceId);
+    // Re-create the new refresh token after the revocation cleared it.
+    await RefreshToken.create({
+      tokenHash: hashToken(refreshToken),
+      userId: user._id.toString(),
+      deviceId,
+      familyId,
+      expiresAt: new Date(Date.now() + MOBILE_REFRESH_EXPIRY_MS),
+      revoked: false,
+      consumed: false,
+    });
+
+    return res.json({
+      success: true,
+      data: {
+        user: safeUser(user),
+        accessToken,
+        refreshToken,
+      },
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post('/register-mobile', mobileRegistrationRateLimiter, async (req, res, next) => {
+  if (!isRecord(req.body)) {
+    return invalidInput(res, 'A JSON object with name, email, and password is required');
+  }
+
+  const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+  const email = normalizeEmail(req.body.email);
+  const password = req.body.password;
+
+  if (
+    !name ||
+    name.length > 100 ||
+    /[\u0000-\u001f\u007f]/.test(name) ||
+    !validEmail(email) ||
+    !validPassword(password)
+  ) {
+    return invalidInput(
+      res,
+      'Provide a valid name, email, and password (8-72 UTF-8 bytes)',
+    );
+  }
+
+  try {
+    const user = await User.create({
+      name,
+      email,
+      password,
+      onboardingCompleted: true,
+    });
+
+    const familyId = crypto.randomBytes(16).toString('hex');
+    const deviceId = req.body.deviceId || 'default';
+    const accessToken = issueMobileAccessToken(user);
+    const refreshToken = await issueMobileRefreshToken(user, deviceId, familyId);
+
+    return res.status(201).json({
+      success: true,
+      data: {
+        user: safeUser(user),
+        accessToken,
+        refreshToken,
+      },
+    });
+  } catch (error) {
+    if (isEmailDuplicateKey(error)) {
+      return emailAlreadyRegistered(res);
+    }
+    return next(error);
+  }
+});
+
+router.post('/refresh-token', mobileRefreshRateLimiter, async (req, res, next) => {
+  if (
+    !isRecord(req.body) ||
+    typeof req.body.refreshToken !== 'string'
+  ) {
+    return invalidInput(res, 'Refresh token is required');
+  }
+
+  const record = await verifyMobileRefreshToken(req.body.refreshToken);
+  if (!record) {
+    // Token not found as valid. Check if it was already consumed (reuse/theft).
+    const consumedRecord = await findMobileRefreshTokenByHash(hashToken(req.body.refreshToken));
+    if (consumedRecord && consumedRecord.consumed) {
+      // Reuse detected: revoke the entire token family, even for active users.
+      await revokeTokenFamily(consumedRecord.familyId);
+    }
+    return res.status(401).json({
+      success: false,
+      error: {
+        code: 'INVALID_REFRESH_TOKEN',
+        message: 'Invalid or expired refresh token',
+      },
+    });
+  }
+
+  try {
+    const user = await User.findById(record.userId);
+    if (!user || ['suspended', 'deleted'].includes(user.accountStatus)) {
+      await consumeMobileRefreshToken(req.body.refreshToken);
+      // Reuse detection: revoke the entire token family if a suspended/deleted
+      // user attempts to reuse a refresh token.
+      await revokeTokenFamily(record.familyId);
+      return res.status(401).json({
+        success: false,
+        error: {
+          code: 'INVALID_REFRESH_TOKEN',
+          message: 'Invalid or expired refresh token',
+        },
+      });
+    }
+
+    // Rotation: consume old token atomically, issue new pair with same familyId.
+    const consumed = await consumeMobileRefreshToken(req.body.refreshToken);
+    if (!consumed) {
+      return res.status(401).json({
+        success: false,
+        error: {
+          code: 'INVALID_REFRESH_TOKEN',
+          message: 'Invalid or expired refresh token',
+        },
+      });
+    }
+    const accessToken = issueMobileAccessToken(user);
+    const newRefreshToken = await issueMobileRefreshToken(user, record.deviceId, record.familyId);
+
+    return res.json({
+      success: true,
+      data: {
+        user: safeUser(user),
+        accessToken,
+        refreshToken: newRefreshToken,
+      },
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post('/logout-mobile', mobileLoginRateLimiter, async (req, res, next) => {
+  if (
+    !isRecord(req.body) ||
+    typeof req.body.refreshToken !== 'string'
+  ) {
+    return invalidInput(res, 'Refresh token is required');
+  }
+
+  // Revoke only this specific refresh token server-side.
+  await revokeMobileRefreshToken(req.body.refreshToken);
+
+  return res.json({
+    success: true,
+    data: { loggedOut: true },
+  });
 });
 
 module.exports = router;

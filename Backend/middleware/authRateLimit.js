@@ -72,8 +72,25 @@ const registrationRateLimiter = createAuthRateLimiter({
   windowMs: 60 * 60 * 1000,
 });
 
+// Dedicated mobile rate limits (stricter to prevent brute-force and refresh abuse).
+const mobileLoginRateLimiter = createAuthRateLimiter({
+  limit: 5,
+  windowMs: 15 * 60 * 1000,
+});
+const mobileRegistrationRateLimiter = createAuthRateLimiter({
+  limit: 3,
+  windowMs: 60 * 60 * 1000,
+});
+const mobileRefreshRateLimiter = createAuthRateLimiter({
+  limit: 30,
+  windowMs: 60 * 60 * 1000,
+});
+
 module.exports = {
   createAuthRateLimiter,
   loginRateLimiter,
   registrationRateLimiter,
+  mobileLoginRateLimiter,
+  mobileRegistrationRateLimiter,
+  mobileRefreshRateLimiter,
 };

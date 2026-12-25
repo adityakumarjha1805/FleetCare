@@ -107,6 +107,12 @@ function NavigationIcon({ name }) {
           <path d="M14.2 6.1a5 5 0 0 0-6.3 6.3l-4.1 4.1a2.1 2.1 0 0 0 3 3l4.1-4.1a5 5 0 0 0 6.3-6.3l-3 3-3-3 3-3Z" />
         </svg>
       );
+    case "about":
+      return (
+        <svg {...commonProps}>
+          <path d="M19 21V5a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v16m14 0h2m-2 0h-7m-7 0l3-3m-3 3l-3-3" />
+        </svg>
+      );
     default:
       return (
         <svg {...commonProps}>
